@@ -195,3 +195,8 @@ actual fun KeepScreenOn() {
         onDispose { platform.UIKit.UIApplication.sharedApplication.idleTimerDisabled = false }
     }
 }
+
+/** No motion support on iOS yet: the 360° market is dragged with a finger. */
+@androidx.compose.runtime.Composable
+actual fun rememberLookDirection(): androidx.compose.runtime.State<LookDirection?> =
+    androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<LookDirection?>(null) }

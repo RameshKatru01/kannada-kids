@@ -57,3 +57,13 @@ expect fun supportDeviceInfo(): String
 /** Keeps the screen from turning off while this is shown (car-ride listening). */
 @androidx.compose.runtime.Composable
 expect fun KeepScreenOn()
+
+/**
+ * Where the back of the phone points, in degrees: [yaw] turning left/right (grows to the right),
+ * [pitch] up (+) / down (-). Used by the 360° fruit market.
+ */
+data class LookDirection(val yaw: Float, val pitch: Float)
+
+/** Live direction from the phone's motion sensor, or null when there is none (then the scene is dragged). */
+@androidx.compose.runtime.Composable
+expect fun rememberLookDirection(): androidx.compose.runtime.State<LookDirection?>

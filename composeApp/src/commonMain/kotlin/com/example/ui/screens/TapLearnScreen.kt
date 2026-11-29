@@ -141,6 +141,9 @@ private val tapScenes = listOf(
 )
 
 /** Everything Tap & Learn says, for the voice clips (see SpeechCatalog). */
+/** The fruit market's 10 fruits (also used by the 360° fruit market). */
+internal fun fruitMarketWords(): List<TapWord> = tapScenes.first { it.key == "Fruits" }.words
+
 fun tapLearnPhrases(): List<String> = tapScenes.flatMap { sc -> listOf(sc.kannada) + sc.words.flatMap { listOf(it.kannada, it.sentence) } }
 
 /** Where the 10 pictures sit in a scene (fractions of the scene's width and height). */

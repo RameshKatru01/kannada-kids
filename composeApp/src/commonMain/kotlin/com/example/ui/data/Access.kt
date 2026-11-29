@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
  *      · videos: Vowels, Consonants, Numbers, Animals, Fruits, Colours
  *      · games: Feed the Monster (vowels, consonants, numbers), Match the Letter and
  *        Listen & Choose levels 1–3; Tap & Learn, Memory Flip, Write My Name, Count with Me,
- *        Mouse Pop, Akshara Piano (some have Gold parts inside); 3 runs a day of Balloon Pop
+ *        Mouse Pop, Akshara Piano, Fruit Market 360° (some have Gold parts inside); 3 runs a day of Balloon Pop
  *        and Letter Dash
  *      · vowel worksheets and every section's cover and certificate
  *    Gold = Ka-kaa and Ottakshara, word games, the other videos, levels 4+, unlimited runs,
@@ -188,7 +188,7 @@ object Access {
     /** Games with levels whose first [FREE_LEVELS] levels are free. */
     private val freeLevelGames = freeMonsters + setOf(11, 19)   // + Match the Letter, Listen & Choose
     /** Games without levels that open for everyone (some keep Gold parts inside). */
-    private val openGames = setOf(24, 25, 26, 27, 28, 29)
+    private val openGames = setOf(24, 25, 26, 27, 28, 29, 30)
     const val FREE_LEVELS = 3
     /** Runs a day of each endless game for free users. */
     const val FREE_RUNS_PER_DAY = 3
