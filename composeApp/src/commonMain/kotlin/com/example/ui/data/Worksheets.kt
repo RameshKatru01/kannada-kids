@@ -132,7 +132,9 @@ object Worksheets {
     // Kept for the vowel screen code paths.
     val vowelSheets: List<Sheet> get() = itemSheets(Section.Vowels)
 
-    fun isOpen(sheet: Sheet): Boolean = Access.worksheet(sheet.items) == Access.State.Open
+    /** Vowel sheets (and the review) are free; covers and certificates are always free. */
+    fun isOpen(sheet: Sheet): Boolean =
+        Access.worksheet(sheet.items, freeSection = sheet.id.startsWith("vowel_") || sheet.id == "review" || sheet.id == "starter") == Access.State.Open
 
     // ---- Printed ticks (per child account) ----
 

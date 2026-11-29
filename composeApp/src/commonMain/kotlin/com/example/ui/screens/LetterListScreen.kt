@@ -51,7 +51,8 @@ fun LetterListScreen(
     val states = remember(version, pathVersion, sub, type, letters.size) {
         letters.indices.map { com.example.ui.data.Access.letter(type, it) }
     }
-    val premium = remember(sub, pathVersion) { com.example.ui.data.Access.isPremium() }
+    // Vowels, consonants and numbers are free in full, so they look the same as for Gold
+    val premium = remember(sub, pathVersion, type) { com.example.ui.data.Access.isPremium() || type in com.example.ui.data.Access.freeIslands }
     val next = remember(version, type) { com.example.ui.data.Access.nextIndex(type) }
     val done = learned.count { it in letters.indices }
 

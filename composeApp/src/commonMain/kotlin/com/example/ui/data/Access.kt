@@ -14,8 +14,17 @@ import kotlinx.coroutines.flow.asStateFlow
  * Two kinds of lock, never shown together:
  *  - Progress (🔒): not reached yet. Letters open one by one; Consonants opens after all vowels,
  *    Ka-kaa after all consonants; a game level needs a star on the level before.
- *  - Plan (👑): not in the free plan. Free = the 1st letter of each island, Feed the Monster
- *    level 1, one run a day of Balloon Pop and Letter Dash, the Vowels videos and the Letter Box.
+ *  - Plan (👑): not in the free plan. Free = learning the whole alphabet:
+ *      · every vowel, consonant and number (they still open one by one as the child learns),
+ *        plus a taster of Ka-kaa (the whole ಕ row) and Ottakshara (the first letter)
+ *      · videos: Vowels, Consonants, Numbers, Animals, Fruits, Colours
+ *      · games: Feed the Monster (vowels, consonants, numbers), Match the Letter and
+ *        Listen & Choose levels 1–3; Tap & Learn, Memory Flip, Write My Name, Count with Me,
+ *        Mouse Pop, Akshara Piano (some have Gold parts inside); 3 runs a day of Balloon Pop
+ *        and Letter Dash
+ *      · vowel worksheets and every section's cover and certificate
+ *    Gold = Ka-kaa and Ottakshara, word games, the other videos, levels 4+, unlimited runs,
+ *    car-ride chapters after Fruits, all worksheets. Free sections are the ones sponsors can put their name on.
  *
  * Premium (Gold) = an active store subscription, free time given in Admin, a Gold plan set by
  * an admin, or being an admin. Every family gets a 15-day free Gold trial with no card (see SubscriptionManager.FREE_TRIAL_DAYS).
@@ -131,11 +140,19 @@ object Access {
     }
 
     /**
-     * Free users can always try the 1st letter of every island, so for them islands never show a
-     * progress lock (everything after the 1st letter shows the crown instead).
+     * Vowels, consonants and numbers follow the learning order for everyone. Free users can always
+     * open Ka-kaa and Ottakshara to try the taster (the rest shows the crown).
      */
-    fun island(type: String): State =
-        if (isAdmin() || !isPremium() || islandReached(type)) State.Open else State.NeedsProgress
+    fun island(type: String): State = when {
+        isAdmin() -> State.Open
+        // Ka-kaa and Ottakshara: free users can always open the island to try the taster
+        !isPremium() && type !in freeIslands -> State.Open
+        islandReached(type) -> State.Open
+        else -> State.NeedsProgress
+    }
+
+    /** Islands that are free in full (letters still open one by one). */
+    val freeIslands = setOf("vowels", "consonants", "numbers")
 
     /** First letter of [type] not learned yet (where "Next" goes). */
     fun nextIndex(type: String): Int {
@@ -153,29 +170,36 @@ object Access {
 
     fun letter(type: String, index: Int): State {
         if (isAdmin()) return State.Open
-        if (!isPremium()) return if (index == 0) State.Open else State.NeedsPremium
+        if (!isPremium() && type !in freeIslands) return if (index == 0) State.Open else State.NeedsPremium
         return if (letterReached(type, index)) State.Open else State.NeedsProgress
     }
 
-    /** In Ka-kaa, only ಕ + the first sign is free. */
+    /** In Ka-kaa, the whole ಕ row is free (ಕ ಕಾ ಕಿ …); the other rows need Gold. */
     fun kaKaaSign(consonantIndex: Int, signIndex: Int): State {
         val base = letter("guninthakshari", consonantIndex)
         if (base != State.Open) return base
-        return if (isPremium() || signIndex == 0) State.Open else State.NeedsPremium
+        return if (isPremium() || consonantIndex == 0) State.Open else State.NeedsPremium
     }
 
     // ---- Games ----
 
     private val endless = setOf(12, 23)          // Musical Balloon Pop, Letter Dash
-    private val monster = 1..4                   // Feed the Monster (all four)
+    private val freeMonsters = setOf(1, 2, 4)    // Feed the Monster: vowels, consonants, numbers (Ka-kaa is Gold)
+    /** Games with levels whose first [FREE_LEVELS] levels are free. */
+    private val freeLevelGames = freeMonsters + setOf(11, 19)   // + Match the Letter, Listen & Choose
+    /** Games without levels that open for everyone (some keep Gold parts inside). */
+    private val openGames = setOf(24, 25, 26, 27, 28, 29)
+    const val FREE_LEVELS = 3
+    /** Runs a day of each endless game for free users. */
+    const val FREE_RUNS_PER_DAY = 3
 
     /** Can this game be opened at all (its level map, or the game itself for games without levels)? */
     fun game(game: GameInfo): State = when {
         isPremium() -> State.Open
-        game.id in monster || game.id in endless -> State.Open
-        // Tap & Learn opens for everyone; inside it the fruit market is free and the other scenes need Gold
-        // Memory Flip: Easy is free (Medium / Hard ask for Gold inside). Write My Name is free for everyone.
-        game.id == 24 || game.id == 25 || game.id == 26 || game.id == 27 || game.id == 28 || game.id == 29 -> State.Open
+        game.id in freeLevelGames || game.id in endless -> State.Open
+        // Tap & Learn: fruit market free, other scenes Gold. Memory Flip: Easy free, Medium / Hard Gold.
+        // Mouse Pop: Vowels free, Consonants / Mixed Gold. Write My Name, Count with Me, Akshara Piano: free.
+        game.id in openGames -> State.Open
         else -> State.NeedsPremium
     }
 
@@ -183,24 +207,28 @@ object Access {
         if (isAdmin()) return State.Open
         if (level > 1 && levelsNeedStar && !everythingOpen && GameProgress.stars(game, level - 1) == 0) return State.NeedsProgress
         if (isPremium()) return State.Open
-        return if (game.id in monster && level == 1) State.Open else State.NeedsPremium
+        return if (game.id in freeLevelGames && level <= FREE_LEVELS) State.Open else State.NeedsPremium
     }
 
-    private fun runKey(gameId: Int) = "${user()}_free_run_${gameId}_${formatDate(currentTimeMillis(), "yyyyMMdd")}"
+    private fun runKey(gameId: Int) = "${user()}_free_runs_${gameId}_${formatDate(currentTimeMillis(), "yyyyMMdd")}"
 
-    /** Free users get one run a day of the endless games. */
+    /** Free users get [FREE_RUNS_PER_DAY] runs a day of the endless games. */
     fun endlessRunLeft(gameId: Int): Boolean =
-        gameId !in endless || isPremium() || !prefs().getBoolean(runKey(gameId), false)
+        gameId !in endless || isPremium() || prefs().getInt(runKey(gameId), 0) < FREE_RUNS_PER_DAY
 
     fun useEndlessRun(gameId: Int) {
-        if (gameId in endless && !isPremium()) prefs().edit().putBoolean(runKey(gameId), true).apply()
+        if (gameId in endless && !isPremium()) {
+            val used = prefs().getInt(runKey(gameId), 0)
+            prefs().edit().putInt(runKey(gameId), used + 1).apply()
+        }
     }
 
     fun isEndless(gameId: Int) = gameId in endless
 
     // ---- Videos ----
 
-    private val freeFolders = setOf("vowels")
+    /** Free video folders (also the ones sponsors can put their name on). */
+    private val freeFolders = setOf("vowels", "consonants", "numbers", "animals", "fruits", "colours")
 
     fun videoFolder(folder: String): State =
         if (isPremium() || folder.trim().lowercase() in freeFolders) State.Open else State.NeedsPremium
@@ -209,11 +237,11 @@ object Access {
 
     /**
      * A worksheet file covering the letters at [itemIndexes] of one section. Free: the cover /
-     * starter kit (no letters) and the sheets for the first letter of each section, like the
-     * first letter of each island.
+     * starter kit and every section's cover and certificate (no letters), plus the vowel sheets
+     * (the caller says so with [freeSection]).
      */
-    fun worksheet(itemIndexes: List<Int>): State =
-        if (isPremium() || itemIndexes.all { it == 0 }) State.Open else State.NeedsPremium
+    fun worksheet(itemIndexes: List<Int>, freeSection: Boolean = false): State =
+        if (isPremium() || freeSection || itemIndexes.isEmpty()) State.Open else State.NeedsPremium
 
     // ---- Asking for things (shown by AppNavigation) ----
 
@@ -223,7 +251,7 @@ object Access {
     val prompt: StateFlow<Prompt?> = _prompt.asStateFlow()
 
     /** Crown tapped: "This is in the Gold pack. Ask a grown-up!" */
-    fun askGrownUp(message: String = "Lots more letters, games and videos are waiting!") {
+    fun askGrownUp(message: String = "Ka-kaa, word games and lots more videos are waiting!") {
         _prompt.value = Prompt("This is in the Gold pack", message, premium = true)
     }
 
@@ -238,7 +266,7 @@ object Access {
 
     /** An island the child has just opened by learning (shown once). */
     fun newlyOpenedIsland(): String? {
-        if (isAdmin() || !isPremium() || everythingOpen) return null
+        if (isAdmin() || everythingOpen) return null
         val before = mapOf("consonants" to "vowels", "guninthakshari" to "consonants", "ottakshara" to "guninthakshari")
         return before.keys.firstOrNull { type ->
             !skipped(before.getValue(type)) &&

@@ -102,12 +102,12 @@ fun PaywallScreen(onBack: () -> Unit) {
             Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(24.dp)).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text("Everything in Kannada Kids", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = ScrapbookInk)
+            Text("All letters are free. Gold adds:", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = ScrapbookInk)
             listOf(
-                "All 49 letters, ಕಾಗುಣಿತ and numbers",
-                "Every level of every game",
+                "Reading: all of ಕಾಗುಣಿತ and ಒತ್ತಕ್ಷರ",
+                "Word games and every level of every game",
                 "All Fun Videos, quizzes and stories",
-                "Writing videos and tracing in the Letter Box"
+                "Car-ride listening and all printable worksheets"
             ).forEach { line ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.size(24.dp).background(Color(0xFFD9F6F2), CircleShape), contentAlignment = Alignment.Center) {

@@ -147,9 +147,9 @@ fun HomeScreen(
     }
     val streak = remember(version) { ActivityTracker.streakDays() }
     // The island to work on now: the first one that isn't finished (or the last one when all are done)
-    // Free users: the first island whose free letter isn't done yet; Gold: the first open, unfinished island
+    // Gold and the free islands: the first open, unfinished island; Ka-kaa / Ottakshara tasters for free users: the first letter
     val currentIndex = islands.indexOfFirst {
-        it.state == Access.State.Open && (if (premium) !it.finished else 0 !in it.learned)
+        it.state == Access.State.Open && (if (premium || it.type in Access.freeIslands) !it.finished else 0 !in it.learned)
     }.let { if (it < 0) islands.indexOfFirst { i -> i.state == Access.State.Open && !i.finished }.coerceAtLeast(0) else it }
     val current = islands[currentIndex]
     val nextIdx = current.nextIndex
