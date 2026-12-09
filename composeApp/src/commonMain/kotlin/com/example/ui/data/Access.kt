@@ -24,7 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
  *        and Letter Dash
  *      · vowel worksheets and every section's cover and certificate
  *    Gold = Ka-kaa and Ottakshara, word games, the other videos, levels 4+, unlimited runs,
- *    car-ride chapters after Fruits, all worksheets. Free sections are the ones sponsors can put their name on.
+ *    all worksheets. Free sections are the ones sponsors can put their name on.
  *
  * Premium (Gold) = an active store subscription, free time given in Admin, a Gold plan set by
  * an admin, or being an admin. Every family gets a 15-day free Gold trial with no card (see SubscriptionManager.FREE_TRIAL_DAYS).

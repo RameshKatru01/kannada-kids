@@ -107,7 +107,7 @@ fun PaywallScreen(onBack: () -> Unit) {
                 "Reading: all of ಕಾಗುಣಿತ and ಒತ್ತಕ್ಷರ",
                 "Word games and every level of every game",
                 "All Fun Videos, quizzes and stories",
-                "Car-ride listening and all printable worksheets"
+                "All printable worksheets"
             ).forEach { line ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.size(24.dp).background(Color(0xFFD9F6F2), CircleShape), contentAlignment = Alignment.Center) {

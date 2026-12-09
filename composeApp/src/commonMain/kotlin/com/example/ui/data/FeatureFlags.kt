@@ -17,5 +17,5 @@ object FeatureFlags {
      * Set to false to switch it off completely (nothing shows and the code is left out of the app).
      * To delete it for good, see ui/classroom/README.md.
      */
-    const val CLASSROOM = true
+    const val CLASSROOM = false
 }

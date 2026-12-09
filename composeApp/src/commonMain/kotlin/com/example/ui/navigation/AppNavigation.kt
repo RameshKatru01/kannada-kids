@@ -345,9 +345,6 @@ fun AppNavigation(authViewModel: AuthViewModel = viewModel { AuthViewModel() }) 
                 // Classroom homework screens (remove with the classroom module)
                 if (com.example.ui.data.FeatureFlags.CLASSROOM) classroomRoutes(navController)
 
-                composable("car_ride") {
-                    CarRideScreen(onBack = { navController.popBackStack() })
-                }
 
                 composable("numbers") {
                     NumbersScreen(
@@ -362,7 +359,6 @@ fun AppNavigation(authViewModel: AuthViewModel = viewModel { AuthViewModel() }) 
                             else listOf("Vowels", "Consonants", "Birds", "Animals", "Colours", "Fruits", "Vegetables", "Body Parts", "Family", "Numbers", "Letter Quiz", "Picture Quiz", "Number Quiz", "How Many?", "Class Room", "Play Time"),
                         onFolderClick = openVideoFolder,
                         onBack = { navController.popBackStack() },
-                        onCarRide = if (com.example.data.Lang.isHindi) null else ({ navController.navigate("car_ride") })
                     )
                 }
                 
