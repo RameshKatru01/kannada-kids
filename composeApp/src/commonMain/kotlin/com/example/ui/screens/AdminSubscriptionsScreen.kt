@@ -123,7 +123,7 @@ private fun rememberSubscribers(): Triple<List<Subscriber>?, String?, () -> Unit
 // ---------------------------------------------------------------------------------------------
 
 @Composable
-fun AdminSubscriptionsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, onRenewals: () -> Unit, onAdmins: () -> Unit = {}) {
+fun AdminSubscriptionsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, onRenewals: () -> Unit, onAdmins: () -> Unit = {}, onUsage: () -> Unit = {}) {
     val (list, error, reload) = rememberSubscribers()
     var filter by remember { mutableStateOf("All") }
     var query by remember { mutableStateOf("") }
@@ -185,6 +185,11 @@ fun AdminSubscriptionsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, onRen
                         Text(
                             "Admins →",
                             modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { onAdmins() }.padding(vertical = 6.dp).testTag("open_admin_roles"),
+                            fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Ink
+                        )
+                        Text(
+                            "Usage →",
+                            modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { onUsage() }.padding(vertical = 6.dp),
                             fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Ink
                         )
                     }
@@ -602,5 +607,139 @@ fun AdminRolesScreen(onBack: () -> Unit) {
             },
             dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmRemove = null }) { Text("Cancel") } }
         )
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Usage: how each family uses the app, and which games and videos are popular
+// ---------------------------------------------------------------------------------------------
+
+private fun agoText(millis: Long, now: Long): String {
+    if (millis <= 0) return "—"
+    val mins = (now - millis) / 60_000L
+    return when {
+        mins < 60 -> "${mins.coerceAtLeast(0)} min ago"
+        mins < 24 * 60 -> "${mins / 60} h ago"
+        mins < 2 * 24 * 60 -> "yesterday"
+        else -> "${mins / (24 * 60)} days ago"
+    }
+}
+
+@Composable
+fun AdminUsageScreen(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var list by remember { mutableStateOf<List<com.example.ui.data.UsageSummary>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var query by remember { mutableStateOf("") }
+    var open by remember { mutableStateOf<String?>(null) }
+    val now = currentTimeMillis()
+
+    fun reload() {
+        scope.launch {
+            list = null
+            error = null
+            try { list = com.example.ui.data.loadUsage() } catch (e: Exception) {
+                error = "Couldn't load usage: ${e.message ?: "unknown error"}"
+                list = emptyList()
+            }
+        }
+    }
+    LaunchedEffect(Unit) { reload() }
+
+    Column(Modifier.fillMaxSize().background(AdminBg).safeDrawingPadding().readableWidth(760.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val all = list
+        AdminHeader("Usage", "${all?.size ?: 0} families · newest activity first", onBack) {
+            Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White).clickable { reload() }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Refresh, contentDescription = "Reload", tint = Ink)
+            }
+        }
+        if (all == null) {
+            Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Ink) }
+            return@Column
+        }
+        if (error != null) {
+            Text(error!!, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Red, modifier = Modifier.background(Color.White, RoundedCornerShape(16.dp)).padding(14.dp))
+        }
+        val day = 86_400_000L
+        val active1 = all.count { now - it.lastSeen < day }
+        val active7 = all.count { now - it.lastSeen < 7 * day }
+        val gameTotals = all.flatMap { it.games.entries }.groupBy({ it.key }, { it.value }).mapValues { it.value.sum() }
+            .entries.sortedByDescending { it.value }.take(8)
+        val videoTotals = all.flatMap { it.videos.entries }.groupBy({ it.key }, { it.value }).mapValues { it.value.sum() }
+            .entries.sortedByDescending { it.value }.take(8)
+        val shown = all.filter { query.isBlank() || it.email.contains(query, true) }
+
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        StatCard("$active1", "used today", Color(0xFF2EC4B6), Modifier.weight(1f))
+                        StatCard("$active7", "used this week", Color(0xFF6C63FF), Modifier.weight(1f))
+                        StatCard("${all.size}", "families", Color(0xFF4DA8FF), Modifier.weight(1f))
+                    }
+                    PopularList("Popular games", gameTotals.map { (id, n) ->
+                        (com.example.ui.progress.GameRegistry.byId(id.toIntOrNull() ?: -1)?.name ?: "Game $id") to n
+                    })
+                    PopularList("Popular videos", videoTotals.map { it.key to it.value })
+                    Row(
+                        Modifier.fillMaxWidth().height(44.dp).background(Color.White, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Default.Search, contentDescription = null, tint = Soft, modifier = Modifier.size(20.dp))
+                        Box(Modifier.weight(1f)) {
+                            if (query.isEmpty()) Text("Search email", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Soft.copy(alpha = 0.7f))
+                            BasicTextField(query, { query = it }, singleLine = true, textStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ink), modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                    if (all.isEmpty()) Text("No usage yet. It appears once families open the new version of the app.", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Soft)
+                }
+            }
+            items(shown, key = { it.uid }) { u ->
+                val expanded = open == u.uid
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White)
+                        .clickable { open = if (expanded) null else u.uid }.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(u.email.ifBlank { u.uid.take(8) }, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(agoText(u.lastSeen, now), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = if (now - u.lastSeen < 2 * day) Color(0xFF1D9E75) else Soft)
+                    }
+                    Text(
+                        "${u.daysActive} days active · ${u.minutesLast7} min this week · ${u.lettersLearned} letters learned",
+                        fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Soft
+                    )
+                    if (expanded) {
+                        Text("First opened: ${if (u.firstSeen > 0) formatDate(u.firstSeen, "d MMM yyyy") else "—"} · streak ${u.streak} days" +
+                            (if (u.accuracy >= 0) " · ${u.accuracy}% right answers" else ""), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Ink)
+                        val g = u.games.entries.sortedByDescending { it.value }.joinToString {
+                            "${com.example.ui.progress.GameRegistry.byId(it.key.toIntOrNull() ?: -1)?.name ?: it.key} ×${it.value}"
+                        }
+                        val v = u.videos.entries.sortedByDescending { it.value }.joinToString { "${it.key} ×${it.value}" }
+                        Text("Games: ${g.ifBlank { "none yet" }}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Ink)
+                        Text("Videos: ${v.ifBlank { "none yet" }}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Ink)
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(12.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun PopularList(title: String, rows: List<Pair<String, Int>>) {
+    if (rows.isEmpty()) return
+    val max = rows.maxOf { it.second }.coerceAtLeast(1)
+    Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(16.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = Ink)
+        rows.forEach { (name, n) ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(name, Modifier.width(130.dp), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Box(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xFFE3EEF8))) {
+                    Box(Modifier.fillMaxWidth(n.toFloat() / max).fillMaxHeight().background(Color(0xFF4DA8FF)))
+                }
+                Text("$n", Modifier.width(32.dp), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Soft)
+            }
+        }
     }
 }

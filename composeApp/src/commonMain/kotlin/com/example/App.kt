@@ -50,6 +50,7 @@ fun App() {
                     com.example.ui.data.AdminRoles.load()
                 } catch (e: Exception) {
                 }
+                com.example.ui.data.UsageTracker.appOpened()
             }
             LaunchedEffect(Unit) {
                 // Where the videos are served from (can be changed without an app update)

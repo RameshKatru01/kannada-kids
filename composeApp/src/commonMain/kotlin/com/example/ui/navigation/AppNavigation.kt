@@ -160,8 +160,12 @@ fun AppNavigation(authViewModel: AuthViewModel = viewModel { AuthViewModel() }) 
                         onBack = { navController.popBackStack() },
                         onOpen = { uid -> navController.navigate("admin_sub/$uid") },
                         onRenewals = { navController.navigate("admin_renewals") },
-                        onAdmins = { navController.navigate("admin_roles") }
+                        onAdmins = { navController.navigate("admin_roles") },
+                        onUsage = { navController.navigate("admin_usage") }
                     )
+                }
+                composable("admin_usage") {
+                    AdminUsageScreen(onBack = { navController.popBackStack() })
                 }
                 composable("admin_roles") {
                     AdminRolesScreen(onBack = { navController.popBackStack() })
@@ -318,6 +322,7 @@ fun AppNavigation(authViewModel: AuthViewModel = viewModel { AuthViewModel() }) 
                     val level = backStackEntry.arguments?.read { getIntOrNull("level") } ?: 1
                     val topic = backStackEntry.arguments?.read { getStringOrNull("topic") }?.ifBlank { null }
                     val back: () -> Unit = { navController.popBackStack() }
+                    androidx.compose.runtime.LaunchedEffect(gameIndex) { com.example.ui.data.UsageTracker.gameOpened(gameIndex) }
                     when (gameIndex) {
                         in 1..4 -> FeedTheMonsterScreen(mode = gameIndex, firstLevel = level, onBack = back)
                         21 -> LetterTrainScreen(firstLevel = level, onBack = back)
@@ -388,6 +393,7 @@ fun AppNavigation(authViewModel: AuthViewModel = viewModel { AuthViewModel() }) 
                     arguments = listOf(navArgument("folderName") { type = NavType.StringType })
                 ) { backStackEntry ->
                     val folderName = backStackEntry.arguments?.read { getStringOrNull("folderName") } ?: "Video"
+                    androidx.compose.runtime.LaunchedEffect(folderName) { com.example.ui.data.UsageTracker.videoOpened(folderName) }
                     VideoScreen(
                         title = folderName,
                         onBack = { navController.popBackStack() },

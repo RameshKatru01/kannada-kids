@@ -139,6 +139,7 @@ fun TrackActiveTime() {
             while (true) {
                 delay(30_000L)
                 ActivityTracker.addSeconds(30)
+                UsageTracker.push()
             }
         }
     }

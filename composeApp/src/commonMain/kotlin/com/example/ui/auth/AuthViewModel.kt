@@ -50,6 +50,7 @@ class AuthViewModel : ViewModel() {
                 com.example.ui.data.SubscriptionManager.loadProducts()
                 com.example.ui.data.SubscriptionManager.refresh()
                 com.example.ui.data.AdminRoles.load()
+                com.example.ui.data.UsageTracker.appOpened()
             } catch (e: Exception) {
                 Log.w("AuthViewModel", "Couldn't refresh subscription after sign-in", e)
             }
@@ -114,6 +115,7 @@ class AuthViewModel : ViewModel() {
         // 1. Online data (must happen while still signed in)
         try {
             com.example.ui.data.CloudStore.delete("subscriptions/${user.uid}")
+            try { com.example.ui.data.CloudStore.delete("usage/${user.uid}") } catch (e: Exception) {}
         } catch (e: Exception) {
             Log.e("AuthViewModel", "Could not delete subscription record", e)
         }

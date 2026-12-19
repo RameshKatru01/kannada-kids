@@ -38,6 +38,13 @@ service cloud.firestore {
 
     // One document per family: their plan, renewal date, payments.
     // Families can write their own record, but only an admin can give free time (bonusUntil).
+    // Usage summary per family (days active, minutes, letters learned, games and videos opened).
+    // Written only by the family's own account; read by that account and admins.
+    match /usage/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow write: if isOwner(uid);
+    }
+
     match /subscriptions/{uid} {
       allow read: if isOwner(uid) || isAdmin();
       // The free trial's start (trialStart) can't be set in the future, and once set can only move earlier.
