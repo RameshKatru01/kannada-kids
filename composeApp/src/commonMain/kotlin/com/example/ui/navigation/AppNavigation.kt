@@ -148,11 +148,14 @@ fun AppNavigation(authViewModel: AuthViewModel = viewModel { AuthViewModel() }) 
                 }
 
                 composable("admin") {
-                    AdministrationScreen(
-                        authViewModel = authViewModel,
+                    // Admin opens the real (online) family list. The old on-device user directory
+                    // (AdministrationScreen) is no longer shown.
+                    AdminSubscriptionsScreen(
                         onBack = { navController.popBackStack() },
-                        onSignOut = signOutAction,
-                        onOpenSubscriptions = { navController.navigate("admin_subs") }
+                        onOpen = { uid -> navController.navigate("admin_sub/$uid") },
+                        onRenewals = { navController.navigate("admin_renewals") },
+                        onAdmins = { navController.navigate("admin_roles") },
+                        onUsage = { navController.navigate("admin_usage") }
                     )
                 }
                 composable("admin_subs") {

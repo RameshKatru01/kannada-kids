@@ -104,6 +104,7 @@ private fun rememberSubscribers(): Triple<List<Subscriber>?, String?, () -> Unit
                 error = "This account isn't set up as an admin in the online database yet."
                 list = emptyList()
             } else {
+                com.example.ui.data.Testers.load()
                 list = SubscriptionManager.allSubscribers()
             }
         } catch (e: Exception) {
@@ -127,9 +128,13 @@ fun AdminSubscriptionsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, onRen
     val (list, error, reload) = rememberSubscribers()
     var filter by remember { mutableStateOf("All") }
     var query by remember { mutableStateOf("") }
+    var showTesters by remember { mutableStateOf(false) }
+    val testerVersion by com.example.ui.data.Testers.version.collectAsState()
     val now = currentTimeMillis()
 
-    val all = list.orEmpty()
+    val everyone = list.orEmpty()
+    val testerCount = remember(everyone, testerVersion) { everyone.count { com.example.ui.data.Testers.isTester(it) } }
+    val all = if (showTesters) everyone else everyone.filter { !com.example.ui.data.Testers.isTester(it) }
     val paying = all.filter { it.effectiveStatus == "active" || it.effectiveStatus == "autorenew_off" }
     val monthlyRevenue = paying.sumOf { (it.plan?.rupees ?: 0).toDouble() / (it.plan?.months ?: 1) }.toInt()
     val renewSoon = all.count { it.effectiveStatus == "active" && it.renewsAt in now..(now + 7 * 86_400_000L) }
@@ -149,7 +154,7 @@ fun AdminSubscriptionsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, onRen
     }.filter { query.isBlank() || it.name.contains(query, true) || it.email.contains(query, true) }
 
     Column(Modifier.fillMaxSize().background(AdminBg).safeDrawingPadding().readableWidth(760.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        AdminHeader("Subscriptions", "${all.size} families · plans renew automatically", onBack) {
+        AdminHeader("Subscriptions", if (showTesters) "${all.size} accounts · testers included" else "${all.size} real families · $testerCount testers hidden", onBack) {
             Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White).clickable { reload() }, contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.Refresh, contentDescription = "Reload", tint = Ink)
             }
@@ -204,6 +209,7 @@ fun AdminSubscriptionsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, onRen
                             BasicTextField(query, { query = it }, singleLine = true, textStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ink), modifier = Modifier.fillMaxWidth().testTag("admin_search"))
                         }
                     }
+                    TesterSwitch(showTesters, testerCount) { showTesters = it }
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         filters.forEach { f ->
                             val on = f == filter
@@ -230,6 +236,7 @@ fun AdminSubscriptionsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, onRen
                         Text(s.name, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(line, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                    if (showTesters && com.example.ui.data.Testers.isTester(s)) TesterTag()
                     PlanTag(if (s in paying) s.plan else null)
                 }
             }
@@ -360,6 +367,23 @@ fun AdminSubscriberScreen(uid: String, onBack: () -> Unit) {
             }
             if (s.bonusUntil > currentTimeMillis()) {
                 Text("Remove free time", modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { gift(0, "") }.padding(vertical = 4.dp), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = Red)
+            }
+        }
+
+        AdminCard {
+            val tester = remember(s, com.example.ui.data.Testers.version.collectAsState().value) { com.example.ui.data.Testers.isTester(s) }
+            Text("Tester or real family", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Ink)
+            Text(
+                if (tester) "Counted as a tester: hidden from the admin lists unless “Show testers” is on." else "Counted as a real family.",
+                fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Soft
+            )
+            SmallButton(if (tester) "Mark as real family" else "Mark as tester", Modifier.fillMaxWidth()) {
+                scope.launch {
+                    message = try {
+                        com.example.ui.data.Testers.mark(uid, !tester)
+                        if (tester) "Marked as a real family." else "Marked as a tester."
+                    } catch (e: Exception) { e.message ?: "Couldn't save." }
+                }
             }
         }
 
@@ -632,13 +656,25 @@ fun AdminUsageScreen(onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     var open by remember { mutableStateOf<String?>(null) }
+    var showTesters by remember { mutableStateOf(false) }
+    var testerUids by remember { mutableStateOf<Set<String>>(emptySet()) }
     val now = currentTimeMillis()
 
     fun reload() {
         scope.launch {
             list = null
             error = null
-            try { list = com.example.ui.data.loadUsage() } catch (e: Exception) {
+            try {
+                com.example.ui.data.Testers.load()
+                val subs = runCatching { SubscriptionManager.allSubscribers() }.getOrDefault(emptyList())
+                val usage = com.example.ui.data.loadUsage()
+                val joined = subs.associateBy { it.uid }
+                testerUids = usage.filter { u ->
+                    val s = joined[u.uid]
+                    com.example.ui.data.Testers.isTester(u.uid, u.email, s?.joinedAt ?: u.firstSeen)
+                }.map { it.uid }.toSet()
+                list = usage
+            } catch (e: Exception) {
                 error = "Couldn't load usage: ${e.message ?: "unknown error"}"
                 list = emptyList()
             }
@@ -647,8 +683,8 @@ fun AdminUsageScreen(onBack: () -> Unit) {
     LaunchedEffect(Unit) { reload() }
 
     Column(Modifier.fillMaxSize().background(AdminBg).safeDrawingPadding().readableWidth(760.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        val all = list
-        AdminHeader("Usage", "${all?.size ?: 0} families · newest activity first", onBack) {
+        val all = list?.let { l -> if (showTesters) l else l.filter { it.uid !in testerUids } }
+        AdminHeader("Usage", if (showTesters) "${all?.size ?: 0} accounts · testers included" else "${all?.size ?: 0} real families · ${testerUids.size} testers hidden", onBack) {
             Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White).clickable { reload() }, contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.Refresh, contentDescription = "Reload", tint = Ink)
             }
@@ -677,6 +713,7 @@ fun AdminUsageScreen(onBack: () -> Unit) {
                         StatCard("$active7", "used this week", Color(0xFF6C63FF), Modifier.weight(1f))
                         StatCard("${all.size}", "families", Color(0xFF4DA8FF), Modifier.weight(1f))
                     }
+                    TesterSwitch(showTesters, testerUids.size) { showTesters = it }
                     PopularList("Popular games", gameTotals.map { (id, n) ->
                         (com.example.ui.progress.GameRegistry.byId(id.toIntOrNull() ?: -1)?.name ?: "Game $id") to n
                     })
@@ -703,6 +740,7 @@ fun AdminUsageScreen(onBack: () -> Unit) {
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(u.email.ifBlank { u.uid.take(8) }, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (showTesters && u.uid in testerUids) { TesterTag(); Spacer(Modifier.width(6.dp)) }
                         Text(agoText(u.lastSeen, now), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = if (now - u.lastSeen < 2 * day) Color(0xFF1D9E75) else Soft)
                     }
                     Text(
@@ -740,6 +778,28 @@ private fun PopularList(title: String, rows: List<Pair<String, Int>>) {
                 }
                 Text("$n", Modifier.width(32.dp), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Soft)
             }
+        }
+    }
+}
+
+@Composable
+private fun TesterTag() {
+    Text(
+        "Tester", modifier = Modifier.background(Color(0xFFF1EFE8), RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
+        fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF5F5E5A)
+    )
+}
+
+@Composable
+private fun TesterSwitch(showTesters: Boolean, testers: Int, onChange: (Boolean) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(false to "Real users", true to "Show testers ($testers)").forEach { (v, label) ->
+            val on = v == showTesters
+            Text(
+                label,
+                modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(if (on) Color(0xFF2EC4B6) else Color.White).clickable { onChange(v) }.padding(horizontal = 12.dp, vertical = 7.dp),
+                color = if (on) Color.White else Ink, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold
+            )
         }
     }
 }
