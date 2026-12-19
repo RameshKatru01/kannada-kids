@@ -218,31 +218,3 @@ actual fun KeepScreenOn() {
         onDispose { view.keepScreenOn = false }
     }
 }
-
-@androidx.compose.runtime.Composable
-actual fun rememberLookDirection(): androidx.compose.runtime.State<LookDirection?> {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val state = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<LookDirection?>(null) }
-    androidx.compose.runtime.DisposableEffect(context) {
-        val sm = context.getSystemService(android.content.Context.SENSOR_SERVICE) as? android.hardware.SensorManager
-        val sensor = sm?.getDefaultSensor(android.hardware.Sensor.TYPE_GAME_ROTATION_VECTOR)
-            ?: sm?.getDefaultSensor(android.hardware.Sensor.TYPE_ROTATION_VECTOR)
-        val r = FloatArray(9)
-        val listener = object : android.hardware.SensorEventListener {
-            override fun onSensorChanged(e: android.hardware.SensorEvent) {
-                android.hardware.SensorManager.getRotationMatrixFromVector(r, e.values)
-                // The back of the phone (device -Z) in world coordinates (x east, y north, z up)
-                val dx = -r[2]
-                val dy = -r[5]
-                val dz = -r[8]
-                val yaw = Math.toDegrees(kotlin.math.atan2(dx, dy).toDouble()).toFloat()
-                val pitch = Math.toDegrees(kotlin.math.asin(dz.coerceIn(-1f, 1f)).toDouble()).toFloat()
-                state.value = LookDirection(yaw, pitch)
-            }
-            override fun onAccuracyChanged(s: android.hardware.Sensor?, accuracy: Int) {}
-        }
-        if (sm != null && sensor != null) sm.registerListener(listener, sensor, android.hardware.SensorManager.SENSOR_DELAY_GAME)
-        onDispose { sm?.unregisterListener(listener) }
-    }
-    return state
-}
