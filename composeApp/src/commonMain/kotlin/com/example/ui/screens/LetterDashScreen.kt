@@ -77,7 +77,7 @@ private const val MAX_LIVES = 5
 private val stageNames get() = listOf("Warm up", "All vowels", "First consonants", "More consonants", com.example.data.Lang.script("ಪ to ಳ").replace("to ल", "to ह"), "${com.example.data.Lang.islandName("guninthakshari")} & numbers")
 
 @Composable
-fun LetterDashScreen(onBack: () -> Unit) {
+fun LetterDashScreen(onBack: () -> Unit, duel: DuelTurn? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { getSharedPreferences("GamePrefs") }
@@ -145,6 +145,10 @@ fun LetterDashScreen(onBack: () -> Unit) {
             val coins = caught
             if (coins > 0) try { ScoreManager.addCoins(context, "letter_dash", coins) } catch (e: Exception) {}
             SoundEffectsHelper.playGameCompletion(context)
+            duel?.let { d ->
+                val s = score; val c = caught
+                scope.launch { delay(1600); d.finish(DuelResult(s.toLong(), "⭐ $s points", "$c letters caught")) }
+            }
         }
     }
 
@@ -413,7 +417,11 @@ fun LetterDashScreen(onBack: () -> Unit) {
             }
         }
 
-        if (over) {
+        if (over && duel != null) {
+            Box(Modifier.fillMaxSize().background(Color(0xCC1E2A47)).safeDrawingPadding(), contentAlignment = Alignment.Center) {
+                DuelTurnDoneCard(duel, "⭐ $score points")
+            }
+        } else if (over) {
             Box(Modifier.fillMaxSize().background(Color(0xCC1E2A47)).safeDrawingPadding(), contentAlignment = Alignment.Center) {
                 DashCard(
                     title = if (newBest) "New best score! 🏆" else "Great run!",

@@ -140,7 +140,7 @@ class BGMPlayer {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LetterRunnerScreen(onBack: () -> Unit, authViewModel: AuthViewModel = viewModel { AuthViewModel() }) {
+fun LetterRunnerScreen(onBack: () -> Unit, duel: DuelTurn? = null, authViewModel: AuthViewModel = viewModel { AuthViewModel() }) {
     val bgm = remember { BGMPlayer() }
     DisposableEffect(Unit) {
         bgm.play()
@@ -194,6 +194,14 @@ fun LetterRunnerScreen(onBack: () -> Unit, authViewModel: AuthViewModel = viewMo
     var cheerTime by remember { mutableFloatStateOf(0f) }
     // How far the cape is up in the air (0 = hanging down, 1 = flying flat out); follows the speed.
     var capeLift by remember { mutableFloatStateOf(0f) }
+
+    // With a friend: the turn ends when the run ends (crash or level finished); the higher score wins
+    LaunchedEffect(phase) {
+        if (duel != null && (phase == RunnerPhase.GAME_OVER || phase == RunnerPhase.LEVEL_DONE || phase == RunnerPhase.WON)) {
+            delay(1600)
+            duel.finish(DuelResult(score.toLong(), "⭐ $score points", "Found ${targetIndex} of ${sequence.size} letters"))
+        }
+    }
 
     fun speak(text: String?) {
         if (text != null) NativeAudioPlayer.playPhonics(context, text)
@@ -405,7 +413,7 @@ fun LetterRunnerScreen(onBack: () -> Unit, authViewModel: AuthViewModel = viewMo
             if (targetIndex >= sequence.size) {
                 SoundEffectsHelper.playGameCompletion(context)
                 phase = if (levelIndex < runnerLevels.size - 1) RunnerPhase.LEVEL_DONE else RunnerPhase.WON
-                showSurpriseSticker = true
+                showSurpriseSticker = duel == null
             }
         }
     }
@@ -711,7 +719,13 @@ fun LetterRunnerScreen(onBack: () -> Unit, authViewModel: AuthViewModel = viewMo
                 ConfettiEffect()
             }
 
-            if (phase == RunnerPhase.GAME_OVER) {
+            if (duel != null && (phase == RunnerPhase.GAME_OVER || phase == RunnerPhase.LEVEL_DONE || phase == RunnerPhase.WON)) {
+                Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
+                    DuelTurnDoneCard(duel, "⭐ $score points")
+                }
+            }
+
+            if (duel == null && phase == RunnerPhase.GAME_OVER) {
                 RunnerOverlay(
                     title = if (newBest) "New best score! 🏆" else "Oh no! 🙈",
                     subtitle = "You found ${targetIndex} of ${sequence.size} · ⭐ $score · 🏆 Best $highScore" + (if (newBest) "" else "\nCan you beat it next time?"),
@@ -725,7 +739,7 @@ fun LetterRunnerScreen(onBack: () -> Unit, authViewModel: AuthViewModel = viewMo
                 )
             }
 
-            if (phase == RunnerPhase.LEVEL_DONE && !showSurpriseSticker) {
+            if (duel == null && phase == RunnerPhase.LEVEL_DONE && !showSurpriseSticker) {
                 RunnerOverlay(
                     title = "Level complete! 🎉",
                     subtitle = "All the ${levelNames[levelIndex].lowercase()} found · ⭐ $score · 🏆 Best $highScore",
@@ -734,7 +748,7 @@ fun LetterRunnerScreen(onBack: () -> Unit, authViewModel: AuthViewModel = viewMo
                 )
             }
 
-            if (phase == RunnerPhase.WON && !showSurpriseSticker) {
+            if (duel == null && phase == RunnerPhase.WON && !showSurpriseSticker) {
                 RunnerOverlay(
                     title = "You won! 🏆",
                     subtitle = "Every level done · ⭐ $score · 🏆 Best $highScore",

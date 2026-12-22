@@ -330,19 +330,19 @@ fun AppNavigation(authViewModel: AuthViewModel = viewModel { AuthViewModel() }) 
                         in 1..4 -> FeedTheMonsterScreen(mode = gameIndex, firstLevel = level, onBack = back)
                         21 -> LetterTrainScreen(firstLevel = level, onBack = back)
                         22 -> PaintTheMonsterScreen(firstLevel = level, onBack = back)
-                        6 -> LetterRunnerScreen(onBack = back)
-                        23 -> LetterDashScreen(onBack = back)
+                        6 -> FriendMode("Letter Runner", "🏃", "the higher score wins", back) { d, b -> LetterRunnerScreen(onBack = b, duel = d) }
+                        23 -> FriendMode("Letter Dash", "🦖", "the higher score wins", back) { d, b -> LetterDashScreen(onBack = b, duel = d) }
                         8 -> ScrambledWordsScreen(firstLevel = level, onBack = back)
                         9 -> WordSearchScreen(firstLevel = level, topic = topic, onBack = back)
                         11 -> MatchLetterScreen(firstLevel = level, onBack = back)
-                        12 -> MusicalBalloonPopScreen(onBack = back)
+                        12 -> FriendMode("Musical Balloon Pop", "🎈", "the higher score wins", back) { d, b -> MusicalBalloonPopScreen(onBack = b, duel = d) }
                         24 -> TapLearnScreen(onBack = back)
                         25 -> MemoryFlipScreen(onBack = back)
                         30 -> TugOfWarScreen(onBack = back)
                         31 -> MemoryMatch2PScreen(onBack = back)
                         26 -> MyNameScreen(onBack = back)
                         27 -> CountWithMeScreen(onBack = back)
-                        28 -> MousePopScreen(onBack = back)
+                        28 -> FriendMode("Mouse Pop", "🐭", "fewer misses wins", back) { d, b -> MousePopScreen(onBack = b, duel = d) }
                         29 -> AksharaPianoScreen(onBack = back)
                         13 -> ColourSortScreen(firstLevel = level, onBack = back)
                         19 -> ListenAndChooseScreen(firstLevel = level, onBack = back)

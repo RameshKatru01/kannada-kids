@@ -27,7 +27,8 @@ data class GameInfo(
     val glyph: String get() = com.example.data.Lang.script(glyphKn)
 
     val hasLevels: Boolean get() = levels > 0
-    val isTwoPlayer: Boolean get() = players >= 2
+    /** Played together: a 2-player game, or one with "Play with a friend" turns. */
+    val isTwoPlayer: Boolean get() = players >= 2 || id in com.example.ui.screens.FRIEND_MODE_GAMES
     val maxStars: Int get() = levels * 3
 }
 

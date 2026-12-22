@@ -81,7 +81,7 @@ private val Sign = Color(0xFFFFF1C9)
  * brings a new letter and quicker mice. Vowels are free; Consonants and Mixed are in Gold.
  */
 @Composable
-fun MousePopScreen(onBack: () -> Unit) {
+fun MousePopScreen(onBack: () -> Unit, duel: DuelTurn? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { getSharedPreferences("GamePrefs") }
@@ -89,7 +89,8 @@ fun MousePopScreen(onBack: () -> Unit) {
     val sub by com.example.ui.data.SubscriptionManager.state.collectAsState()
     val premium = remember(sub) { Access.isPremium() }
 
-    var levelIndex by remember { mutableIntStateOf(0) }
+    var levelIndex by remember { mutableIntStateOf(duel?.shared?.get("mouse_level") ?: 0) }
+    var startedAt by remember { mutableStateOf(0L) }
     var game by remember { mutableIntStateOf(0) }       // bumps to start a new game
     var playing by remember { mutableStateOf(false) }
     var round by remember { mutableIntStateOf(0) }
@@ -134,6 +135,16 @@ fun MousePopScreen(onBack: () -> Unit) {
         SoundEffectsHelper.playApplause()
         if (stars > prefs.getInt(bestKey(levelIndex), 0)) { prefs.edit().putInt(bestKey(levelIndex), stars).apply(); bestVersion++ }
         try { ScoreManager.addCoins(context, "mouse_pop", ROUNDS * 3 + stars * 2) } catch (e: Exception) {}
+        // With a friend: fewer misses wins, then the faster time
+        duel?.let { d ->
+            val sec = ((currentTimeMillis() - startedAt) / 1000).toInt()
+            val m = misses
+            val s = stars
+            scope.launch {
+                delay(1600)
+                d.finish(DuelResult(-(m * 1000L + sec), if (m == 1) "1 miss" else "$m misses", "${sec}s · " + "★".repeat(s) + "☆".repeat(3 - s)))
+            }
+        }
     }
 
     fun bonk(i: Int) {
@@ -203,6 +214,8 @@ fun MousePopScreen(onBack: () -> Unit) {
     fun startGame() {
         SoundEffectsHelper.playButtonTap()
         round = 0; misses = 0; stars = 0; target = ""
+        startedAt = currentTimeMillis()
+        duel?.shared?.set("mouse_level", levelIndex)
         for (i in 0 until HOLES) moles[i] = null
         playing = true
         game++
@@ -294,7 +307,9 @@ fun MousePopScreen(onBack: () -> Unit) {
                 }
             }
 
-            if (!playing) {
+            if (!playing && duel != null && stars > 0) {
+                DuelTurnDoneCard(duel, if (misses == 1) "1 miss" else "$misses misses", Modifier.align(Alignment.Center))
+            } else if (!playing) {
                 // Start / finished card with the level picker
                 Column(
                     Modifier.align(Alignment.Center).padding(16.dp).clip(RoundedCornerShape(28.dp)).background(Color.White).padding(20.dp),
@@ -311,7 +326,9 @@ fun MousePopScreen(onBack: () -> Unit) {
                     } else {
                         Text("Bonk the mice holding the letter you hear!", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = PopInk, textAlign = TextAlign.Center)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (duel != null && duel.player == 2) {
+                        Text("Same level as ${duel.otherName}: ${popLevels[levelIndex].title}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = PopInk, textAlign = TextAlign.Center)
+                    } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         popLevels.forEachIndexed { i, l ->
                             val locked = i > 0 && !premium
                             val best = remember(bestVersion, i) { prefs.getInt(bestKey(i), 0) }

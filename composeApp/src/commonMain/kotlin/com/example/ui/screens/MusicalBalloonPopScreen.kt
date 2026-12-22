@@ -89,7 +89,7 @@ private const val POP_STAGE_SECONDS = 30f
 private const val POP_MAX_LIVES = 5
 
 @Composable
-fun MusicalBalloonPopScreen(onBack: () -> Unit) {
+fun MusicalBalloonPopScreen(onBack: () -> Unit, duel: DuelTurn? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { getSharedPreferences("GamePrefs") }
@@ -162,6 +162,10 @@ fun MusicalBalloonPopScreen(onBack: () -> Unit) {
             }
             if (popped > 0) try { ScoreManager.addCoins(context, "balloon_pop", popped) } catch (e: Exception) {}
             SoundEffectsHelper.playGameCompletion(context)
+            duel?.let { d ->
+                val s = score; val c = popped
+                scope.launch { delay(1600); d.finish(DuelResult(s.toLong(), "⭐ $s points", "$c balloons popped")) }
+            }
         }
     }
 
@@ -381,7 +385,11 @@ fun MusicalBalloonPopScreen(onBack: () -> Unit) {
             }
         }
 
-        if (over) {
+        if (over && duel != null) {
+            Box(Modifier.fillMaxSize().background(Color(0xCC1E2A47)).safeDrawingPadding(), contentAlignment = Alignment.Center) {
+                DuelTurnDoneCard(duel, "⭐ $score points")
+            }
+        } else if (over) {
             Box(
                 Modifier.fillMaxSize().background(Color(0xCC1E2A47)).safeDrawingPadding()
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},

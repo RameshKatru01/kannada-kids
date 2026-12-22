@@ -708,3 +708,193 @@ private fun DuoFlipCard(card: DuoCard, up: Boolean, owner: Int, modifier: Modifi
         }
     }
 }
+
+// ---------------------------------------------------------------- "Play with a friend" for existing games
+
+/** The result of one player's turn. Higher [rank] wins; equal ranks are a draw. */
+data class DuelResult(val rank: Long, val headline: String, val detail: String)
+
+/**
+ * Given to a game when it is played in "Play with a friend" mode. The game plays as usual, but when the
+ * turn ends it calls [finish] instead of showing its own end card. [shared] keeps choices (like the level)
+ * the same for both players.
+ */
+class DuelTurn(
+    val player: Int,
+    val name: String,
+    val otherName: String,
+    val shared: MutableMap<String, Int>,
+    val finish: (DuelResult) -> Unit
+)
+
+/** Games that can be played in turns with a friend (shown with the 2 Players tag too). */
+val FRIEND_MODE_GAMES = setOf(28, 6, 23, 12)   // Mouse Pop, Letter Runner, Letter Dash, Musical Balloon Pop
+
+/** Shown by a game in place of its end card while "Play with a friend" moves to the next screen. */
+@Composable
+fun DuelTurnDoneCard(duel: DuelTurn, headline: String, modifier: Modifier = Modifier) {
+    val accent = if (duel.player == 1) P1 else P2
+    Column(
+        modifier.padding(24.dp).clip(RoundedCornerShape(26.dp)).background(Color.White).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text("🎉", fontSize = 44.sp)
+        Text("Well done, ${duel.name}!", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = accent, textAlign = TextAlign.Center)
+        Text(headline, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = TwoInk, textAlign = TextAlign.Center)
+    }
+}
+
+private enum class DuelPhase { Choose, Play1, Pass, Play2, Result }
+
+/**
+ * Wraps a game with a first screen: "Play alone" or "Play with a friend". With a friend, player 1 plays a
+ * turn, passes the phone, player 2 plays the same game, and the higher score wins.
+ */
+@Composable
+fun FriendMode(
+    title: String,
+    emoji: String,
+    howToWin: String,
+    onBack: () -> Unit,
+    game: @Composable (duel: DuelTurn?, onBack: () -> Unit) -> Unit
+) {
+    var phase by remember { mutableStateOf(DuelPhase.Choose) }
+    var alone by remember { mutableStateOf(false) }
+    var name1 by remember { mutableStateOf(TwoPlayerNames.load(1, "Child")) }
+    var name2 by remember { mutableStateOf(TwoPlayerNames.load(2, "Grown-up")) }
+    var result1 by remember { mutableStateOf<DuelResult?>(null) }
+    var result2 by remember { mutableStateOf<DuelResult?>(null) }
+    var match by remember { mutableIntStateOf(0) }
+    val shared = remember { mutableMapOf<String, Int>() }
+    val n1 = name1.ifBlank { "Player 1" }
+    val n2 = name2.ifBlank { "Player 2" }
+
+    if (alone) { game(null, onBack); return }
+
+    when (phase) {
+        DuelPhase.Choose -> Column(
+            Modifier.fillMaxSize().background(TwoBg).safeDrawingPadding().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White).clickable { onBack() }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TwoInk)
+                }
+                Text("$emoji  $title", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = TwoInk, modifier = Modifier.weight(1f))
+            }
+            // Play alone
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.White)
+                    .clickable { SoundEffectsHelper.playButtonTap(); alone = true }
+                    .padding(16.dp).testTag("friend_mode_alone"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text("👤", fontSize = 36.sp)
+                Column(Modifier.weight(1f)) {
+                    Text("Play alone", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = TwoInk)
+                    Text("Beat your best score", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TwoSoft)
+                }
+                Text("▶", fontSize = 22.sp, color = TwoGreen)
+            }
+            // Play with a friend
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.White).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text("👥", fontSize = 36.sp)
+                    Column(Modifier.weight(1f)) {
+                        Text("Play with a friend", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = TwoInk)
+                        Text("Take turns · $howToWin", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TwoSoft)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PlayerNameField(name1, { name1 = it }, P1Bg, P1Ink, P1, "1", "Goes first", Modifier.weight(1f))
+                    PlayerNameField(name2, { name2 = it }, P2Bg, P2Ink, P2, "2", "Goes second", Modifier.weight(1f))
+                }
+                BigButton("Start · ${n1} goes first", TwoGreen, Modifier.fillMaxWidth().testTag("friend_mode_start")) {
+                    TwoPlayerNames.save(name1, name2)
+                    result1 = null; result2 = null; match++
+                    phase = DuelPhase.Play1
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        DuelPhase.Play1, DuelPhase.Play2 -> {
+            val p = if (phase == DuelPhase.Play1) 1 else 2
+            val turn = remember(match, p) {
+                DuelTurn(p, if (p == 1) n1 else n2, if (p == 1) n2 else n1, shared) { r ->
+                    if (p == 1) { result1 = r; phase = DuelPhase.Pass } else { result2 = r; phase = DuelPhase.Result }
+                }
+            }
+            Box(Modifier.fillMaxSize()) {
+                key(match, p) { game(turn) { phase = DuelPhase.Choose } }
+                // Whose turn it is, at the bottom of the screen
+                Row(
+                    Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = 10.dp)
+                        .clip(RoundedCornerShape(50)).background(if (p == 1) P1 else P2).padding(horizontal = 16.dp, vertical = 6.dp)
+                ) { Text("${if (p == 1) "🔵" else "🟠"} ${turn.name}'s turn", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = Color.White) }
+            }
+        }
+
+        DuelPhase.Pass -> Column(
+            Modifier.fillMaxSize().background(P2Bg).safeDrawingPadding().padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
+        ) {
+            Text("$n1 scored", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = P1Ink)
+            Text(result1?.headline ?: "", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = P1Ink, textAlign = TextAlign.Center)
+            Text(result1?.detail ?: "", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = P1Ink.copy(alpha = 0.75f))
+            Spacer(Modifier.height(10.dp))
+            Text("📱", fontSize = 64.sp)
+            Text("Pass the phone to $n2", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = P2Ink, textAlign = TextAlign.Center)
+            Text("Can you beat ${n1}?", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = P2Ink.copy(alpha = 0.8f))
+            BigButton("$n2, I'm ready! ▶", P2, Modifier.fillMaxWidth().testTag("friend_mode_ready")) { phase = DuelPhase.Play2 }
+        }
+
+        DuelPhase.Result -> {
+            val r1 = result1; val r2 = result2
+            val w = when {
+                r1 == null || r2 == null -> 0
+                r1.rank > r2.rank -> 1
+                r2.rank > r1.rank -> 2
+                else -> 0
+            }
+            LaunchedEffect(Unit) { SoundEffectsHelper.playApplause() }
+            Box(Modifier.fillMaxSize().background(TwoBg).safeDrawingPadding().padding(20.dp), contentAlignment = Alignment.Center) {
+                WinnerCard(
+                    title = if (w == 0) "It's a draw! 🤝" else "${if (w == 1) n1 else n2} wins!",
+                    line = title,
+                    accent = when (w) { 1 -> P1; 2 -> P2; else -> TwoGreen },
+                    accentBg = when (w) { 1 -> P1Bg; 2 -> P2Bg; else -> Color(0xFFE1F5EE) },
+                    content = {
+                        DuelScoreRow(n1, r1, w == 1, P1, P1Bg, P1Ink)
+                        DuelScoreRow(n2, r2, w == 2, P2, P2Bg, P2Ink)
+                    },
+                    onAgain = { result1 = null; result2 = null; match++; phase = DuelPhase.Play1 },
+                    onChange = { phase = DuelPhase.Choose },
+                    changeLabel = "Change players"
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DuelScoreRow(name: String, r: DuelResult?, won: Boolean, accent: Color, bg: Color, ink: Color) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(bg)
+            .border(if (won) 2.dp else 0.dp, if (won) accent else Color.Transparent, RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text((if (won) "🏆 " else "") + name, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = ink)
+            Text(r?.detail ?: "", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ink.copy(alpha = 0.75f))
+        }
+        Text(r?.headline ?: "", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = ink)
+    }
+}
