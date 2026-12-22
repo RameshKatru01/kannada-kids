@@ -188,7 +188,7 @@ object Access {
     /** Games with levels whose first [FREE_LEVELS] levels are free. */
     private val freeLevelGames = freeMonsters + setOf(11, 19)   // + Match the Letter, Listen & Choose
     /** Games without levels that open for everyone (some keep Gold parts inside). */
-    private val openGames = setOf(24, 25, 26, 27, 28, 29)
+    private val openGames = setOf(24, 25, 26, 27, 28, 29, 30, 31)   // + the 2-player games (free)
     const val FREE_LEVELS = 3
     /** Runs a day of each endless game for free users. */
     const val FREE_RUNS_PER_DAY = 3

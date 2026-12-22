@@ -1,0 +1,710 @@
+package com.example.ui.screens
+
+import com.example.platform.*
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.KannadaLetter
+import com.example.data.LetterData
+import com.example.ui.audio.NativeAudioPlayer
+import com.example.ui.audio.SoundEffectsHelper
+import com.example.ui.data.ScoreManager
+import com.example.ui.reference.ReferenceInfo
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** Game ids (see GameRegistry). Both are 2-player games for one phone. */
+const val TUG_OF_WAR_GAME_ID = 30
+const val MEMORY_MATCH_2P_GAME_ID = 31
+
+// Player colours: player 1 blue, player 2 orange
+private val P1 = Color(0xFF378ADD)
+private val P1Bg = Color(0xFFE6F1FB)
+private val P1Ink = Color(0xFF0C447C)
+private val P2 = Color(0xFFD85A30)
+private val P2Bg = Color(0xFFFAECE7)
+private val P2Ink = Color(0xFF712B13)
+private val TwoInk = Color(0xFF26215C)
+private val TwoSoft = Color(0xFF534AB7)
+private val TwoBg = Color(0xFFF6F4EC)
+private val TwoGreen = Color(0xFF1D9E75)
+private val Rope = Color(0xFFBA7517)
+
+/** Names are kept on the phone so families don't type them every time. */
+private object TwoPlayerNames {
+    private val prefs get() = getSharedPreferences("GamePrefs")
+    fun load(i: Int, fallback: String) = prefs.getString("two_player_name_$i", fallback)?.ifBlank { fallback } ?: fallback
+    fun save(a: String, b: String) { prefs.edit().putString("two_player_name_1", a.trim()).putString("two_player_name_2", b.trim()).apply() }
+}
+
+private enum class LetterSet(val label: String) { Vowels("Vowels"), Consonants("Consonants"), Mixed("Mixed") }
+
+private fun lettersFor(set: LetterSet): List<KannadaLetter> = when (set) {
+    LetterSet.Vowels -> LetterData.vowels
+    LetterSet.Consonants -> LetterData.consonants
+    LetterSet.Mixed -> LetterData.vowels + LetterData.consonants
+}
+
+// ---------------------------------------------------------------- shared pieces
+
+@Composable
+private fun TwoTopBar(title: String, subtitle: String, onBack: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            Modifier.size(44.dp).clip(CircleShape).background(Color.White).clickable { onBack() },
+            contentAlignment = Alignment.Center
+        ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TwoInk) }
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = TwoInk)
+            Text(subtitle, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TwoSoft)
+        }
+        TwoPlayerTag()
+    }
+}
+
+/** The small "👥 2 Players" label used on game cards and in the games. */
+@Composable
+fun TwoPlayerTag(modifier: Modifier = Modifier, small: Boolean = false) {
+    Row(
+        modifier.clip(RoundedCornerShape(50)).background(Color(0xFF26215C)).padding(horizontal = if (small) 6.dp else 8.dp, vertical = if (small) 2.dp else 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("👥 2 Players", fontSize = if (small) 10.sp else 12.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 1)
+    }
+}
+
+@Composable
+private fun PlayerNameField(value: String, onChange: (String) -> Unit, bg: Color, ink: Color, accent: Color, initial: String, hint: String, modifier: Modifier) {
+    Column(
+        modifier.clip(RoundedCornerShape(16.dp)).background(bg).padding(10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(Modifier.size(40.dp).clip(CircleShape).background(accent), contentAlignment = Alignment.Center) {
+            Text(value.trim().take(1).uppercase().ifBlank { initial }, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+        }
+        OutlinedTextField(
+            value = value,
+            onValueChange = { if (it.length <= 12) onChange(it) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = ink, textAlign = TextAlign.Center),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text(hint, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ink.copy(alpha = 0.7f))
+    }
+}
+
+@Composable
+private fun ChoiceChips(label: String, options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TwoSoft)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEachIndexed { i, o ->
+                val on = i == selected
+                Box(
+                    Modifier.weight(1f).clip(RoundedCornerShape(50))
+                        .background(if (on) Color(0xFFE1F5EE) else Color.White)
+                        .border(if (on) 2.dp else 1.dp, if (on) TwoGreen else Color(0xFFD3D1C7), RoundedCornerShape(50))
+                        .clickable { SoundEffectsHelper.playButtonTap(); onSelect(i) }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) { Text(o, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = if (on) Color(0xFF085041) else TwoInk, maxLines = 1) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BigButton(label: String, color: Color, modifier: Modifier = Modifier, textColor: Color = Color.White, onClick: () -> Unit) {
+    Box(
+        modifier.clip(RoundedCornerShape(50)).background(color).clickable { SoundEffectsHelper.playButtonTap(); onClick() }.padding(vertical = 14.dp, horizontal = 16.dp),
+        contentAlignment = Alignment.Center
+    ) { Text(label, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = textColor, textAlign = TextAlign.Center) }
+}
+
+@Composable
+private fun WinnerCard(
+    title: String,
+    line: String,
+    accent: Color,
+    accentBg: Color,
+    content: @Composable ColumnScope.() -> Unit,
+    onAgain: () -> Unit,
+    onChange: () -> Unit,
+    changeLabel: String
+) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Color.White).padding(22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(Modifier.size(90.dp).clip(CircleShape).background(accentBg), contentAlignment = Alignment.Center) { Text("🏆", fontSize = 46.sp) }
+        Text(title, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = accent, textAlign = TextAlign.Center)
+        Text(line, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TwoSoft, textAlign = TextAlign.Center)
+        content()
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            BigButton("🔁 Rematch", TwoGreen, Modifier.weight(1f), onClick = onAgain)
+            BigButton(changeLabel, Color(0xFFEEEDFE), Modifier.weight(1f), textColor = TwoInk, onClick = onChange)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Letter Tug-of-War
+
+private const val PULLS_TO_WIN = 5
+
+/** One side's choices: 3 letters, one of them the letter that was said. */
+private fun choicesFor(target: KannadaLetter, pool: List<KannadaLetter>, hard: Boolean): List<KannadaLetter> {
+    val others = pool.filter { it.character != target.character }
+    val wrong = if (hard) {
+        // Look-alike / sound-alike: the letters next to it in the alphabet (ಕ ಖ ಗ)
+        val i = pool.indexOfFirst { it.character == target.character }
+        val near = listOf(i - 1, i + 1, i - 2, i + 2).mapNotNull { pool.getOrNull(it) }.filter { it.character != target.character }
+        (near.take(2) + others.shuffled()).distinctBy { it.character }.take(2)
+    } else others.shuffled().take(2)
+    return (wrong + target).shuffled()
+}
+
+/**
+ * Letter Tug-of-War: the phone lies flat between two players, the top half turned round for the second
+ * player. A letter is said; the first to tap it on their side pulls the rope one step. A wrong tap freezes
+ * that side for a second. First to [PULLS_TO_WIN] pulls wins. "Grown-up plays harder" gives player 2
+ * look-alike letters so a child can beat a parent.
+ */
+@Composable
+fun TugOfWarScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var name1 by remember { mutableStateOf(TwoPlayerNames.load(1, "Child")) }
+    var name2 by remember { mutableStateOf(TwoPlayerNames.load(2, "Grown-up")) }
+    var setIndex by remember { mutableIntStateOf(0) }
+    var grownUpHarder by remember { mutableStateOf(true) }
+    var playing by remember { mutableStateOf(false) }
+    var game by remember { mutableIntStateOf(0) }
+
+    if (!playing) {
+        Column(
+            Modifier.fillMaxSize().background(TwoBg).safeDrawingPadding().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            TwoTopBar("Letter Tug-of-War", "Hear the letter, tap it first!", onBack)
+            Text("Put the phone flat on a table between you.", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TwoSoft, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PlayerNameField(name1, { name1 = it }, P1Bg, P1Ink, P1, "1", "Blue · bottom side", Modifier.weight(1f))
+                PlayerNameField(name2, { name2 = it }, P2Bg, P2Ink, P2, "2", "Orange · top side", Modifier.weight(1f))
+            }
+            ChoiceChips("Letters", LetterSet.entries.map { it.label }, setIndex) { setIndex = it }
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White).padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("${name2.ifBlank { "Player 2" }} plays harder", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = TwoInk)
+                    Text("Look-alike letters on the orange side, so little ones can win", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = TwoSoft)
+                }
+                Switch(checked = grownUpHarder, onCheckedChange = { grownUpHarder = it }, colors = SwitchDefaults.colors(checkedTrackColor = TwoGreen))
+            }
+            BigButton("Start · first to $PULLS_TO_WIN pulls", TwoGreen, Modifier.fillMaxWidth().testTag("tug_start")) {
+                TwoPlayerNames.save(name1, name2)
+                game++
+                playing = true
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+        return
+    }
+
+    val pool = remember(setIndex) { lettersFor(LetterSet.entries[setIndex]) }
+    val n1 = name1.ifBlank { "Player 1" }
+    val n2 = name2.ifBlank { "Player 2" }
+
+    var pulls1 by remember(game) { mutableIntStateOf(0) }
+    var pulls2 by remember(game) { mutableIntStateOf(0) }
+    var target by remember(game) { mutableStateOf(pool.random()) }
+    var choices1 by remember(game) { mutableStateOf(choicesFor(target, pool, false)) }
+    var choices2 by remember(game) { mutableStateOf(choicesFor(target, pool, grownUpHarder)) }
+    var frozen1 by remember(game) { mutableStateOf(false) }
+    var frozen2 by remember(game) { mutableStateOf(false) }
+    var roundWinner by remember(game) { mutableIntStateOf(0) }   // 0 = open, 1 or 2 = who got it
+    var wrong1 by remember(game) { mutableStateOf<String?>(null) }
+    var wrong2 by remember(game) { mutableStateOf<String?>(null) }
+    val played = remember(game) { mutableStateListOf<String>() }
+    val missed1 = remember(game) { mutableStateListOf<String>() }
+    var winner by remember(game) { mutableIntStateOf(0) }
+
+    fun say() = NativeAudioPlayer.playPhonics(context, target.character)
+
+    fun nextRound() {
+        var t = pool.random()
+        if (pool.size > 1) while (t.character == target.character) t = pool.random()
+        target = t
+        choices1 = choicesFor(t, pool, false)
+        choices2 = choicesFor(t, pool, grownUpHarder)
+        roundWinner = 0; wrong1 = null; wrong2 = null; frozen1 = false; frozen2 = false
+        played.add(t.character)
+        scope.launch { delay(250); say() }
+    }
+
+    LaunchedEffect(game) { played.add(target.character); delay(600); say() }
+
+    fun tap(player: Int, letter: KannadaLetter) {
+        if (roundWinner != 0 || winner != 0) return
+        if (player == 1 && frozen1 || player == 2 && frozen2) return
+        if (letter.character == target.character) {
+            roundWinner = player
+            SoundEffectsHelper.playSuccess()
+            if (player == 1) pulls1++ else pulls2++
+            scope.launch {
+                delay(900)
+                if (pulls1 >= PULLS_TO_WIN || pulls2 >= PULLS_TO_WIN) {
+                    winner = if (pulls1 >= PULLS_TO_WIN) 1 else 2
+                    SoundEffectsHelper.playApplause()
+                    try { ScoreManager.addCoins(context, "tug_of_war", 5) } catch (e: Exception) {}
+                } else nextRound()
+            }
+        } else {
+            SoundEffectsHelper.playOops()
+            if (player == 1) {
+                frozen1 = true; wrong1 = letter.character
+                if (target.character !in missed1) missed1.add(target.character)
+                scope.launch { delay(1000); frozen1 = false; wrong1 = null }
+            } else {
+                frozen2 = true; wrong2 = letter.character
+                scope.launch { delay(1000); frozen2 = false; wrong2 = null }
+            }
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(TwoBg).safeDrawingPadding()) {
+        Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Player 2: turned round so it reads the right way from the other side of the table
+            TugSide(
+                name = n2, pulls = pulls2, choices = choices2, bg = P2Bg, ink = P2Ink, border = Color(0xFFF0997B),
+                frozen = frozen2, wrong = wrong2, right = if (roundWinner == 2) target.character else null,
+                modifier = Modifier.weight(1f).rotate(180f), tagPrefix = "tug_p2"
+            ) { tap(2, it) }
+
+            TugMiddle(pulls1 = pulls1, pulls2 = pulls2, name1 = n1, name2 = n2, letter = target.character, onBack = onBack, onRepeat = { say() })
+
+            TugSide(
+                name = n1, pulls = pulls1, choices = choices1, bg = P1Bg, ink = P1Ink, border = Color(0xFF85B7EB),
+                frozen = frozen1, wrong = wrong1, right = if (roundWinner == 1) target.character else null,
+                modifier = Modifier.weight(1f), tagPrefix = "tug_p1"
+            ) { tap(1, it) }
+        }
+
+        if (winner != 0) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)).padding(20.dp), contentAlignment = Alignment.Center) {
+                // Turn the card toward the winner
+                Box(Modifier.rotate(if (winner == 2) 180f else 0f)) {
+                    val wName = if (winner == 1) n1 else n2
+                    WinnerCard(
+                        title = "$wName wins!",
+                        line = "${maxOf(pulls1, pulls2)} pulls to ${minOf(pulls1, pulls2)} · Great listening!",
+                        accent = if (winner == 1) P1 else P2,
+                        accentBg = if (winner == 1) P1Bg else P2Bg,
+                        content = {
+                            Column(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(TwoBg).padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text("Letters this round", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = TwoSoft)
+                                Text(played.joinToString("  "), fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = TwoInk)
+                                if (missed1.isNotEmpty()) {
+                                    Text("$n1's tricky ones: ${missed1.joinToString(" ")}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = P2Ink)
+                                }
+                            }
+                        },
+                        onAgain = { game++ },
+                        onChange = { playing = false },
+                        changeLabel = "Change players"
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TugSide(
+    name: String, pulls: Int, choices: List<KannadaLetter>, bg: Color, ink: Color, border: Color,
+    frozen: Boolean, wrong: String?, right: String?, modifier: Modifier, tagPrefix: String,
+    onTap: (KannadaLetter) -> Unit
+) {
+    Column(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(bg).padding(12.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            val size: Dp = minOf((maxWidth - 24.dp) / 3, maxHeight * 0.9f, 130.dp)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                choices.forEachIndexed { i, l ->
+                    val isRight = right == l.character
+                    val isWrong = wrong == l.character
+                    val scale by animateFloatAsState(if (isRight) 1.12f else 1f, spring(), label = "pick")
+                    Box(
+                        Modifier.size(size).graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (frozen && !isWrong) 0.45f else 1f }
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(when { isRight -> Color(0xFFC0DD97); isWrong -> Color(0xFFF7C1C1); else -> Color.White })
+                            .border(2.dp, when { isRight -> Color(0xFF639922); isWrong -> Color(0xFFE24B4A); else -> border }, RoundedCornerShape(20.dp))
+                            .clickable { onTap(l) }
+                            .testTag("${tagPrefix}_choice_$i"),
+                        contentAlignment = Alignment.Center
+                    ) { Text(l.character, fontSize = (size.value * 0.48f).sp, fontWeight = FontWeight.ExtraBold, color = if (isRight) Color(0xFF173404) else ink) }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(name, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = ink, modifier = Modifier.weight(1f), maxLines = 1)
+            if (frozen) Text("Oops! wait…  ", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFFA32D2D))
+            Text("$pulls / $PULLS_TO_WIN pulls", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = ink)
+        }
+    }
+}
+
+@Composable
+private fun TugMiddle(pulls1: Int, pulls2: Int, name1: String, name2: String, letter: String, onBack: () -> Unit, onRepeat: () -> Unit) {
+    // The rope's knot moves toward the player who is ahead (bottom = player 1, top = player 2)
+    val lead = (pulls1 - pulls2).toFloat() / PULLS_TO_WIN
+    val knot by animateFloatAsState(lead, tween(450), label = "knot")
+    Row(
+        Modifier.fillMaxWidth().height(92.dp).clip(RoundedCornerShape(18.dp)).background(Color.White).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            Modifier.size(40.dp).clip(CircleShape).background(TwoBg).clickable { onBack() },
+            contentAlignment = Alignment.Center
+        ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TwoInk) }
+
+        // Vertical rope between the two sides
+        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+            val h = maxHeight
+            Box(Modifier.width(6.dp).fillMaxHeight().clip(RoundedCornerShape(50)).background(Rope))
+            Box(Modifier.width(60.dp).height(2.dp).background(Color(0xFFB4B2A9)))
+            Box(
+                Modifier.offset(y = (h / 2 - 9.dp) * knot).size(18.dp).clip(CircleShape).background(Color(0xFFE24B4A)).border(2.dp, Color.White, CircleShape)
+            )
+        }
+
+        Column(Modifier.weight(2.2f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFEEEDFE)).clickable { onRepeat() }.padding(horizontal = 14.dp, vertical = 6.dp).testTag("tug_repeat"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("🔊 Find", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF3C3489))
+                Text(letter, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF3C3489))
+            }
+            Text("Tap 🔊 to hear it again", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = TwoSoft)
+        }
+
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+            Text("▲ $name2", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = P2Ink, maxLines = 1)
+            Spacer(Modifier.height(20.dp))
+            Text("▼ $name1", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = P1Ink, maxLines = 1)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Memory Match for 2
+
+/** One card. Cards with the same [pair] match. [owner] is set when a player wins the pair. */
+private data class DuoCard(
+    val id: Int, val pair: String, val isLetter: Boolean, val face: String, val caption: String, val speak: String,
+    val image: org.jetbrains.compose.resources.DrawableResource? = null
+)
+
+private data class DuoBoard(val label: String, val pairs: Int, val perRow: Int)
+
+private val duoBoards = listOf(DuoBoard("Easy 3×4", 6, 3), DuoBoard("4×4", 8, 4), DuoBoard("4×5", 10, 4))
+
+private fun dealDuo(pairs: Int, sameLetter: Boolean): List<DuoCard> {
+    val pool = LetterData.vowels + LetterData.consonants
+    var id = 0
+    if (sameLetter) {
+        return pool.shuffled().take(pairs).flatMap { l ->
+            listOf(
+                DuoCard(id++, l.character, true, l.character, "", l.character),
+                DuoCard(id++, l.character, true, l.character, "", l.character)
+            )
+        }.shuffled()
+    }
+    val withPictures = pool.mapNotNull { l -> gamePicture(l.character)?.let { l to it } }.distinctBy { it.second.word }
+    val picked: List<Triple<KannadaLetter, String, org.jetbrains.compose.resources.DrawableResource?>> =
+        if (withPictures.size >= pairs) withPictures.shuffled().take(pairs).map { (l, p) -> Triple(l, p.word, p.image) }
+        else pool.mapNotNull { l -> ReferenceInfo.word(l)?.let { l to it } }.distinctBy { it.second.picture }
+            .shuffled().take(pairs).map { (l, w) -> Triple(l, w.kannada, null) }
+    return picked.flatMap { (letter, word, image) ->
+        val emoji = if (image == null) ReferenceInfo.word(letter)?.picture ?: "" else ""
+        listOf(
+            DuoCard(id++, letter.character, true, letter.character, "", letter.character),
+            DuoCard(id++, letter.character, false, emoji, word, word, image)
+        )
+    }.shuffled()
+}
+
+/**
+ * Memory Match for 2: players take turns turning over two cards. A letter and its picture (ಆ + 🐘 ಆನೆ)
+ * is a pair; the player who finds it keeps it and goes again, otherwise the turn passes. Most pairs wins.
+ */
+@Composable
+fun MemoryMatch2PScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var name1 by remember { mutableStateOf(TwoPlayerNames.load(1, "Child")) }
+    var name2 by remember { mutableStateOf(TwoPlayerNames.load(2, "Grown-up")) }
+    var boardIndex by remember { mutableIntStateOf(0) }
+    var modeIndex by remember { mutableIntStateOf(0) }   // 0 letter ↔ picture, 1 same letter
+    var playing by remember { mutableStateOf(false) }
+    var game by remember { mutableIntStateOf(0) }
+
+    if (!playing) {
+        Column(
+            Modifier.fillMaxSize().background(TwoBg).safeDrawingPadding().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            TwoTopBar("Memory Match for 2", "Take turns · find the pairs", onBack)
+            Text("Pass the phone, or sit side by side.", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TwoSoft, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PlayerNameField(name1, { name1 = it }, P1Bg, P1Ink, P1, "1", "Blue · goes first", Modifier.weight(1f))
+                PlayerNameField(name2, { name2 = it }, P2Bg, P2Ink, P2, "2", "Orange", Modifier.weight(1f))
+            }
+            ChoiceChips("Match", listOf("Letter ↔ Picture", "Same letter"), modeIndex) { modeIndex = it }
+            ChoiceChips("Board size", duoBoards.map { it.label }, boardIndex) { boardIndex = it }
+            BigButton("Start", TwoGreen, Modifier.fillMaxWidth().testTag("duo_start")) {
+                TwoPlayerNames.save(name1, name2)
+                game++
+                playing = true
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+        return
+    }
+
+    val board = duoBoards[boardIndex]
+    val n1 = name1.ifBlank { "Player 1" }
+    val n2 = name2.ifBlank { "Player 2" }
+    val cards = remember(game) { dealDuo(board.pairs, modeIndex == 1) }
+    var faceUp by remember(game) { mutableStateOf(setOf<Int>()) }
+    var owner by remember(game) { mutableStateOf(mapOf<Int, Int>()) }   // card id -> player
+    var first by remember(game) { mutableStateOf<Int?>(null) }
+    var busy by remember(game) { mutableStateOf(false) }
+    var turn by remember(game) { mutableIntStateOf(1) }
+    var hint by remember(game) { mutableStateOf("$n1's turn · find a pair!") }
+    var done by remember(game) { mutableStateOf(false) }
+    val score1 = owner.count { it.value == 1 } / 2
+    val score2 = owner.count { it.value == 2 } / 2
+
+    fun say(text: String) = NativeAudioPlayer.playPhonics(context, text)
+    fun nameOf(p: Int) = if (p == 1) n1 else n2
+
+    fun onTap(i: Int) {
+        val card = cards[i]
+        if (busy || done || card.id in owner || card.id in faceUp) return
+        SoundEffectsHelper.playPop()
+        faceUp = faceUp + card.id
+        say(card.speak)
+        val f = first
+        if (f == null) { first = i; return }
+        first = null
+        val other = cards[f]
+        busy = true
+        if (other.pair == card.pair) {
+            scope.launch {
+                delay(550)
+                owner = owner + (other.id to turn) + (card.id to turn)
+                SoundEffectsHelper.playSuccess()
+                val word = if (!card.isLetter) card.caption else if (!other.isLetter) other.caption else ""
+                if (word.isNotEmpty()) { delay(350); say(word) }
+                hint = "Match! ${card.pair}${if (word.isNotEmpty()) " for $word" else ""} · ${nameOf(turn)} goes again"
+                busy = false
+                if (owner.size == cards.size) {
+                    delay(700)
+                    done = true
+                    SoundEffectsHelper.playApplause()
+                    try { ScoreManager.addCoins(context, "memory_match_2p", board.pairs) } catch (e: Exception) {}
+                }
+            }
+        } else {
+            hint = "Not a pair!"
+            scope.launch {
+                delay(1200)
+                faceUp = faceUp - other.id - card.id
+                turn = if (turn == 1) 2 else 1
+                hint = "${nameOf(turn)}'s turn"
+                busy = false
+            }
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(TwoBg).safeDrawingPadding()) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape).background(Color.White).clickable { onBack() },
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TwoInk) }
+                ScoreBox(n1, score1, turn == 1 && !done, P1, P1Bg, P1Ink, Modifier.weight(1f).testTag("duo_score_1"))
+                ScoreBox(n2, score2, turn == 2 && !done, P2, P2Bg, P2Ink, Modifier.weight(1f).testTag("duo_score_2"))
+            }
+            Text(
+                hint, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = if (turn == 1) P1Ink else P2Ink, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
+            )
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).padding(bottom = 12.dp)) {
+                val perRow = board.perRow
+                val rows = (cards.size + perRow - 1) / perRow
+                val gap = 8.dp
+                val cardW = minOf((maxWidth - gap * (perRow - 1)) / perRow, ((maxHeight - gap * (rows - 1)) / rows) * 0.82f)
+                Column(Modifier.align(Alignment.Center), verticalArrangement = Arrangement.spacedBy(gap)) {
+                    cards.indices.chunked(perRow).forEach { rowIdx ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                            rowIdx.forEach { i ->
+                                val c = cards[i]
+                                DuoFlipCard(
+                                    card = c,
+                                    up = c.id in faceUp || c.id in owner,
+                                    owner = owner[c.id] ?: 0,
+                                    modifier = Modifier.width(cardW).height(cardW / 0.82f).testTag("duo_card_$i")
+                                ) { onTap(i) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (done) {
+            val w = when { score1 > score2 -> 1; score2 > score1 -> 2; else -> 0 }
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)).padding(20.dp), contentAlignment = Alignment.Center) {
+                WinnerCard(
+                    title = if (w == 0) "It's a draw! 🤝" else "${nameOf(w)} wins!",
+                    line = "${maxOf(score1, score2)} pairs to ${minOf(score1, score2)} · Super memory!",
+                    accent = when (w) { 1 -> P1; 2 -> P2; else -> TwoGreen },
+                    accentBg = when (w) { 1 -> P1Bg; 2 -> P2Bg; else -> Color(0xFFE1F5EE) },
+                    content = {
+                        val words = cards.filter { !it.isLetter }
+                        if (words.isNotEmpty()) {
+                            Column(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(TwoBg).padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text("Words you matched · tap to hear", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = TwoSoft)
+                                words.chunked(3).forEach { row ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        row.forEach { c ->
+                                            Text(
+                                                "${c.pair} · ${c.caption}",
+                                                fontSize = 14.sp, fontWeight = FontWeight.ExtraBold,
+                                                color = if (owner[c.id] == 2) P2Ink else P1Ink,
+                                                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (owner[c.id] == 2) P2Bg else P1Bg)
+                                                    .clickable { say(c.caption) }.padding(horizontal = 10.dp, vertical = 5.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    onAgain = { game++ },
+                    onChange = { playing = false },
+                    changeLabel = "New board"
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScoreBox(name: String, score: Int, active: Boolean, accent: Color, bg: Color, ink: Color, modifier: Modifier) {
+    Row(
+        modifier.clip(RoundedCornerShape(14.dp)).background(if (active) bg else Color.White)
+            .border(if (active) 2.dp else 1.dp, if (active) accent else Color(0xFFD3D1C7), RoundedCornerShape(14.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(name, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = ink.copy(alpha = if (active) 1f else 0.6f), modifier = Modifier.weight(1f), maxLines = 1)
+        Text("$score", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = ink)
+    }
+}
+
+@Composable
+private fun DuoFlipCard(card: DuoCard, up: Boolean, owner: Int, modifier: Modifier, onClick: () -> Unit) {
+    val turn by animateFloatAsState(if (up) 180f else 0f, tween(260), label = "flip")
+    val showFace = turn > 90f
+    val ownerBg = when (owner) { 1 -> P1Bg; 2 -> P2Bg; else -> Color.White }
+    val ownerLine = when (owner) { 1 -> P1; 2 -> P2; else -> Color.Transparent }
+    val ink = when (owner) { 1 -> P1Ink; 2 -> P2Ink; else -> TwoInk }
+    Box(
+        modifier
+            .graphicsLayer { rotationY = turn; cameraDistance = 12f * density }
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (!showFace) Color(0xFF7F77DD) else ownerBg)
+            .border(2.dp, if (showFace) ownerLine else Color.Transparent, RoundedCornerShape(12.dp))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        if (!showFace) {
+            Text("?", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFEEEDFE))
+        } else {
+            Column(Modifier.graphicsLayer { rotationY = 180f }, horizontalAlignment = Alignment.CenterHorizontally) {
+                if (card.isLetter) {
+                    Text(card.face, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = ink)
+                } else {
+                    if (card.image != null) {
+                        androidx.compose.foundation.Image(
+                            org.jetbrains.compose.resources.painterResource(card.image), contentDescription = card.caption,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier.fillMaxWidth(0.86f).aspectRatio(1f).clip(RoundedCornerShape(8.dp))
+                        )
+                    } else {
+                        Text(card.face, fontSize = 26.sp)
+                    }
+                    Text(card.caption, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = ink, maxLines = 1)
+                }
+            }
+        }
+    }
+}

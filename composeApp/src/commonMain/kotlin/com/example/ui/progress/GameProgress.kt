@@ -16,7 +16,9 @@ data class GameInfo(
     private val glyphKn: String,
     val color: Color,
     val ink: Color,
-    val levels: Int = 0
+    val levels: Int = 0,
+    /** 2 for games two people play together on one phone (shown with a "2 Players" tag). */
+    val players: Int = 1
 ) {
     /** The game's name ("Ka-kaa" becomes "Barakhadi" when learning Hindi). */
     val name: String get() = nameKn.replace("Ka-kaa", com.example.data.Lang.islandName("guninthakshari"))
@@ -25,6 +27,7 @@ data class GameInfo(
     val glyph: String get() = com.example.data.Lang.script(glyphKn)
 
     val hasLevels: Boolean get() = levels > 0
+    val isTwoPlayer: Boolean get() = players >= 2
     val maxStars: Int get() = levels * 3
 }
 
@@ -41,6 +44,9 @@ private val Navy = Color(0xFF0B3B66)
 
 object GameRegistry {
     val games: List<GameInfo> = listOf(
+        // 2-player games (one phone, played together)
+        GameInfo(30, "tug_of_war", "Letter Tug-of-War", "Hear it, tap it first!", "ಕ", Coral, Color.White, players = 2),
+        GameInfo(31, "memory_match_2p", "Memory Match for 2", "Take turns, find pairs", "ಮ", Sky, Color.White, players = 2),
         GameInfo(1, "monster_vowels", "Gobble the Vowels", "Feed the monster", "ಅ", Teal, Navy, LEVELS_PER_GAME),
         GameInfo(2, "monster_consonants", "Chomp the Consonants", "Feed the monster", "ಕ", Violet, Color.White, LEVELS_PER_GAME),
         GameInfo(3, "monster_guninthakshari", "Fluffy's Ka-kaa Feast", "Feed the monster", "ಕಾ", Coral, Color.White, LEVELS_PER_GAME),
