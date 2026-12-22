@@ -47,6 +47,7 @@ object GameRegistry {
     val games: List<GameInfo> = listOf(
         // 2-player games (one phone, played together)
         GameInfo(30, "tug_of_war", "Letter Tug-of-War", "Hear it, tap it first!", "ಕ", Coral, Color.White, players = 2),
+        GameInfo(32, "snakes_ladders", "Snakes & Ladders", "Roll, climb, learn letters", "ಹ", Leaf, Navy, players = 2),
         GameInfo(31, "memory_match_2p", "Memory Match for 2", "Take turns, find pairs", "ಮ", Sky, Color.White, players = 2),
         GameInfo(1, "monster_vowels", "Gobble the Vowels", "Feed the monster", "ಅ", Teal, Navy, LEVELS_PER_GAME),
         GameInfo(2, "monster_consonants", "Chomp the Consonants", "Feed the monster", "ಕ", Violet, Color.White, LEVELS_PER_GAME),

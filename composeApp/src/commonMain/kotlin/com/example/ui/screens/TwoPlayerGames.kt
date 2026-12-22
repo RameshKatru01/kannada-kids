@@ -898,3 +898,455 @@ private fun DuelScoreRow(name: String, r: DuelResult?, won: Boolean, accent: Col
         Text(r?.headline ?: "", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = ink)
     }
 }
+
+// ---------------------------------------------------------------- Letter Snakes & Ladders
+
+const val SNAKES_LADDERS_GAME_ID = 32
+
+private const val SL_SIZE = 6
+private const val SL_LAST = 36
+/** Ladder bottom -> top, snake head -> tail. */
+private val slLadders = mapOf(3 to 16, 10 to 27, 20 to 33)
+private val slSnakes = mapOf(35 to 12, 31 to 19, 23 to 8)
+private val slSquareColours = listOf(
+    Color(0xFFFBEAF0), Color(0xFFE6F1FB), Color(0xFFFAEEDA), Color(0xFFE1F5EE), Color(0xFFEEEDFE), Color(0xFFEAF3DE)
+)
+private val slSnakeColours = listOf(Color(0xFFE24B4A), Color(0xFF7F77DD), Color(0xFF1D9E75))
+
+/** A picture word for the ladder questions: "ಮೀನು 🐟 starts with…". */
+private data class SlWord(val letter: String, val word: String, val image: org.jetbrains.compose.resources.DrawableResource?, val emoji: String)
+
+private enum class SlKind { Ladder, Snake }
+
+private data class SlQuestion(
+    val kind: SlKind,
+    val from: Int,
+    val to: Int,
+    val answer: String,
+    val word: SlWord?,
+    val options: List<String>,
+    val picked: String? = null
+)
+
+private enum class SlPhase { Roll, Busy, Question, Done }
+
+/** Column and row (from the top) of a square: square 1 is bottom-left and the rows snake upward. */
+private fun slCell(n: Int): Pair<Int, Int> {
+    val r = (n - 1) / SL_SIZE
+    val k = (n - 1) % SL_SIZE
+    val c = if (r % 2 == 0) k else SL_SIZE - 1 - k
+    return c to (SL_SIZE - 1 - r)
+}
+
+/**
+ * Letter Snakes & Ladders for 2 players: roll the dice and move. Landing on a ladder asks which letter a
+ * picture word starts with (right = climb, wrong = stay). Landing on a snake says a letter to find (right =
+ * escape, wrong = slide down). Every square says its letter. First to square 36 wins.
+ */
+@Composable
+fun SnakesLaddersScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var name1 by remember { mutableStateOf(TwoPlayerNames.load(1, "Child")) }
+    var name2 by remember { mutableStateOf(TwoPlayerNames.load(2, "Grown-up")) }
+    var playing by remember { mutableStateOf(false) }
+    var game by remember { mutableIntStateOf(0) }
+
+    if (!playing) {
+        Column(
+            Modifier.fillMaxSize().background(TwoBg).safeDrawingPadding().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            TwoTopBar("Snakes & Ladders", "Climb with Kannada letters!", onBack)
+            Text("Take turns to roll the dice. Answer on ladders to climb, and on snakes to escape!", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TwoSoft, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PlayerNameField(name1, { name1 = it }, P1Bg, P1Ink, P1, "1", "Blue · goes first", Modifier.weight(1f))
+                PlayerNameField(name2, { name2 = it }, P2Bg, P2Ink, P2, "2", "Orange", Modifier.weight(1f))
+            }
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White).padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("🪜", fontSize = 26.sp)
+                Text("Ladder: which letter does the picture start with?", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TwoInk, modifier = Modifier.weight(1f))
+            }
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White).padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("🐍", fontSize = 26.sp)
+                Text("Snake: hear a letter and tap it to escape!", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TwoInk, modifier = Modifier.weight(1f))
+            }
+            BigButton("Start", TwoGreen, Modifier.fillMaxWidth().testTag("sl_start")) {
+                TwoPlayerNames.save(name1, name2)
+                game++
+                playing = true
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+        return
+    }
+
+    val names = listOf(name1.ifBlank { "Player 1" }, name2.ifBlank { "Player 2" })
+    val pool = remember { LetterData.vowels + LetterData.consonants }
+    // Letters on squares 2..35
+    val squareLetters = remember { pool.map { it.character }.take(SL_LAST - 2) }
+    val words = remember {
+        pool.mapNotNull { l ->
+            gamePicture(l.character)?.let { SlWord(l.character, it.word, it.image, "") }
+                ?: ReferenceInfo.word(l)?.let { SlWord(l.character, it.kannada, null, it.picture) }
+        }.distinctBy { it.word }
+    }
+
+    val pos = remember(game) { mutableStateListOf(1, 1) }
+    var turn by remember(game) { mutableIntStateOf(0) }
+    var dice by remember(game) { mutableIntStateOf(1) }
+    var phase by remember(game) { mutableStateOf(SlPhase.Roll) }
+    var question by remember(game) { mutableStateOf<SlQuestion?>(null) }
+    var hint by remember(game) { mutableStateOf("${names[0]}, tap the dice!") }
+    val ladders = remember(game) { mutableStateListOf(0, 0) }
+    val escapes = remember(game) { mutableStateListOf(0, 0) }
+    val learned = remember(game) { mutableStateListOf<SlWord>() }
+    var winner by remember(game) { mutableIntStateOf(-1) }
+
+    fun say(text: String) = NativeAudioPlayer.playPhonics(context, text)
+    fun letterAt(n: Int): String? = if (n in 2 until SL_LAST) squareLetters.getOrNull(n - 2) else null
+
+    fun endTurn() {
+        scope.launch {
+            delay(500)
+            turn = 1 - turn
+            phase = SlPhase.Roll
+            hint = "${names[turn]}, tap the dice!"
+        }
+    }
+
+    fun win(p: Int) {
+        winner = p
+        phase = SlPhase.Done
+        SoundEffectsHelper.playApplause()
+        try { ScoreManager.addCoins(context, "snakes_ladders", 10) } catch (e: Exception) {}
+    }
+
+    fun roll() {
+        if (phase != SlPhase.Roll) return
+        phase = SlPhase.Busy
+        val p = turn
+        scope.launch {
+            repeat(8) { dice = (1..6).random(); SoundEffectsHelper.playClick(); delay(70) }
+            val value = (1..6).random()
+            dice = value
+            hint = "${names[p]} rolled $value"
+            delay(400)
+            repeat(value) {
+                if (pos[p] < SL_LAST) { pos[p] = pos[p] + 1; SoundEffectsHelper.playPop(); delay(260) }
+            }
+            val at = pos[p]
+            letterAt(at)?.let { say(it) }
+            delay(500)
+            when {
+                at >= SL_LAST -> win(p)
+                at in slLadders -> {
+                    val w = words.random()
+                    val others = words.map { it.letter }.distinct().filter { it != w.letter }.shuffled().take(2)
+                    question = SlQuestion(SlKind.Ladder, at, slLadders.getValue(at), w.letter, w, (others + w.letter).shuffled())
+                    phase = SlPhase.Question
+                    hint = "🪜 Ladder! Answer to climb"
+                    delay(300); say(w.word)
+                }
+                at in slSnakes -> {
+                    val target = pool.random()
+                    val opts = choicesFor(target, pool, hard = false).map { it.character }
+                    question = SlQuestion(SlKind.Snake, at, slSnakes.getValue(at), target.character, null, opts)
+                    phase = SlPhase.Question
+                    hint = "🐍 Snake! Find the letter to escape"
+                    delay(300); say(target.character)
+                }
+                else -> endTurn()
+            }
+        }
+    }
+
+    fun answer(opt: String) {
+        val q = question ?: return
+        if (q.picked != null) return
+        question = q.copy(picked = opt)
+        val p = turn
+        val right = opt == q.answer
+        scope.launch {
+            if (right) SoundEffectsHelper.playSuccess() else { SoundEffectsHelper.playOops(); delay(300); say(q.answer) }
+            delay(1100)
+            question = null
+            when (q.kind) {
+                SlKind.Ladder -> if (right) {
+                    pos[p] = q.to; ladders[p] = ladders[p] + 1
+                    q.word?.let { if (learned.none { l -> l.word == it.word }) learned.add(it) }
+                    hint = "${names[p]} climbs to ${q.to}! 🎉"
+                    SoundEffectsHelper.playSparkle()
+                } else hint = "${names[p]} stays on ${q.from}"
+                SlKind.Snake -> if (right) {
+                    escapes[p] = escapes[p] + 1
+                    hint = "${names[p]} escaped the snake! 💪"
+                } else {
+                    pos[p] = q.to
+                    hint = "Oh no! ${names[p]} slides to ${q.to} 🐍"
+                }
+            }
+            delay(600)
+            if (pos[p] >= SL_LAST) win(p) else endTurn()
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(TwoBg).safeDrawingPadding()) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape).background(Color.White).clickable { playing = false },
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TwoInk) }
+                ScoreBox(names[0], pos[0], turn == 0 && winner < 0, P1, P1Bg, P1Ink, Modifier.weight(1f).testTag("sl_player_1"))
+                ScoreBox(names[1], pos[1], turn == 1 && winner < 0, P2, P2Bg, P2Ink, Modifier.weight(1f).testTag("sl_player_2"))
+            }
+
+            // The board
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                val side = minOf(maxWidth, maxHeight)
+                val cell = side / SL_SIZE
+                Box(Modifier.size(side).clip(RoundedCornerShape(14.dp)).background(Color.White)) {
+                    for (n in 1..SL_LAST) {
+                        val (c, r) = slCell(n)
+                        Box(
+                            Modifier.offset(x = cell * c, y = cell * r).size(cell).padding(1.5.dp).clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    when (n) {
+                                        1 -> Color(0xFFD3D1C7)
+                                        SL_LAST -> Color(0xFFFAC775)
+                                        else -> slSquareColours[(n * 5) % slSquareColours.size]
+                                    }
+                                )
+                        ) {
+                            Text("$n", fontSize = (cell.value * 0.16f).sp, color = Color(0xFF888780), modifier = Modifier.padding(start = 3.dp, top = 1.dp))
+                            Text(
+                                when (n) { 1 -> "START"; SL_LAST -> "🏁"; else -> letterAt(n) ?: "" },
+                                fontSize = if (n == 1) (cell.value * 0.17f).sp else (cell.value * 0.40f).sp,
+                                fontWeight = FontWeight.Bold, color = Color(0xFF2C2C2A),
+                                modifier = Modifier.align(Alignment.Center).padding(top = 4.dp)
+                            )
+                        }
+                    }
+                    SlLaddersAndSnakes(Modifier.matchParentSize())
+                    // Tokens (side by side when they share a square)
+                    for (p in 0..1) {
+                        val (c, r) = slCell(pos[p].coerceIn(1, SL_LAST))
+                        val share = pos[0] == pos[1]
+                        val dx = if (share) (if (p == 0) -0.18f else 0.18f) else 0f
+                        val token = cell * 0.42f
+                        val x by androidx.compose.animation.core.animateDpAsState(cell * (c + 0.5f + dx) - token / 2, tween(320), label = "tx$p")
+                        val y by androidx.compose.animation.core.animateDpAsState(cell * (r + 0.62f) - token / 2, tween(320), label = "ty$p")
+                        Box(
+                            Modifier.offset(x = x, y = y).size(token).clip(CircleShape).background(if (p == 0) P1 else P2)
+                                .border(2.5.dp, Color.White, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) { Text(names[p].take(1).uppercase(), fontSize = (token.value * 0.45f).sp, fontWeight = FontWeight.ExtraBold, color = Color.White) }
+                    }
+                }
+            }
+
+            Text(hint, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = if (turn == 0) P1Ink else P2Ink, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                SlDice(dice, Modifier.size(64.dp).clickable { roll() }.testTag("sl_dice"))
+                BigButton(
+                    if (phase == SlPhase.Roll) "${names[turn]} · tap to roll" else "…",
+                    if (turn == 0) P1 else P2,
+                    Modifier.weight(1f).testTag("sl_roll")
+                ) { roll() }
+            }
+        }
+
+        // Ladder / snake question
+        question?.let { q ->
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.3f)).padding(16.dp), contentAlignment = Alignment.BottomCenter) {
+                SlQuestionCard(q, names[turn], onRepeat = { say(q.word?.word ?: q.answer) }, onPick = { answer(it) })
+            }
+        }
+
+        if (winner >= 0) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)).padding(20.dp), contentAlignment = Alignment.Center) {
+                WinnerCard(
+                    title = "${names[winner]} wins! 🏁",
+                    line = "${names[winner]} reached square $SL_LAST · ${names[1 - winner]} was on ${pos[1 - winner]}",
+                    accent = if (winner == 0) P1 else P2,
+                    accentBg = if (winner == 0) P1Bg else P2Bg,
+                    content = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(Color(0xFFEAF3DE)).padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("${ladders[0] + ladders[1]}", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF27500A))
+                                Text("ladders climbed", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF3B6D11))
+                            }
+                            Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(Color(0xFFFCEBEB)).padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("${escapes[0] + escapes[1]}", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF791F1F))
+                                Text("snakes escaped", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFA32D2D))
+                            }
+                        }
+                        if (learned.isNotEmpty()) {
+                            Column(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(TwoBg).padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text("Words this game · tap to hear", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = TwoSoft)
+                                learned.chunked(3).forEach { row ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        row.forEach { w ->
+                                            Text(
+                                                "${w.emoji} ${w.word}".trim(), fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = TwoInk,
+                                                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White).clickable { say(w.word) }.padding(horizontal = 10.dp, vertical = 5.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    onAgain = { game++ },
+                    onChange = { playing = false },
+                    changeLabel = "Change players"
+                )
+            }
+        }
+    }
+}
+
+/** Ladders (wood) and snakes (curvy, with eyes), drawn over the squares. */
+@Composable
+private fun SlLaddersAndSnakes(modifier: Modifier) {
+    androidx.compose.foundation.Canvas(modifier) {
+        val cell = size.width / SL_SIZE
+        fun centre(n: Int): androidx.compose.ui.geometry.Offset {
+            val (c, r) = slCell(n)
+            return androidx.compose.ui.geometry.Offset((c + 0.5f) * cell, (r + 0.5f) * cell)
+        }
+        val wood = Color(0xFF854F0B)
+        slLadders.forEach { (from, to) ->
+            val a = centre(from); val b = centre(to)
+            val d = b - a
+            val len = d.getDistance()
+            val nx = -d.y / len * cell * 0.15f
+            val ny = d.x / len * cell * 0.15f
+            val off = androidx.compose.ui.geometry.Offset(nx, ny)
+            drawLine(wood, a + off, b + off, strokeWidth = cell * 0.07f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(wood, a - off, b - off, strokeWidth = cell * 0.07f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            val rungs = (len / (cell * 0.35f)).toInt().coerceAtLeast(2)
+            for (i in 1 until rungs) {
+                val p = a + d * (i.toFloat() / rungs)
+                drawLine(wood, p + off, p - off, strokeWidth = cell * 0.06f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+        }
+        slSnakes.entries.forEachIndexed { i, (head, tail) ->
+            val h = centre(head); val t = centre(tail)
+            val d = t - h
+            val len = d.getDistance()
+            val perp = androidx.compose.ui.geometry.Offset(-d.y / len, d.x / len) * (cell * 0.8f)
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(h.x, h.y)
+                val c1 = h + d * 0.33f + perp
+                val c2 = h + d * 0.66f - perp
+                cubicTo(c1.x, c1.y, c2.x, c2.y, t.x, t.y)
+            }
+            val colour = slSnakeColours[i % slSnakeColours.size]
+            drawPath(path, colour, style = androidx.compose.ui.graphics.drawscope.Stroke(width = cell * 0.17f, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+            drawCircle(colour, radius = cell * 0.17f, center = h)
+            drawCircle(Color.White, radius = cell * 0.045f, center = h + androidx.compose.ui.geometry.Offset(-cell * 0.07f, -cell * 0.04f))
+            drawCircle(Color.White, radius = cell * 0.045f, center = h + androidx.compose.ui.geometry.Offset(cell * 0.07f, -cell * 0.04f))
+            drawCircle(Color(0xFF2C2C2A), radius = cell * 0.02f, center = h + androidx.compose.ui.geometry.Offset(-cell * 0.07f, -cell * 0.04f))
+            drawCircle(Color(0xFF2C2C2A), radius = cell * 0.02f, center = h + androidx.compose.ui.geometry.Offset(cell * 0.07f, -cell * 0.04f))
+        }
+    }
+}
+
+/** A dice face with dots. */
+@Composable
+private fun SlDice(value: Int, modifier: Modifier) {
+    Box(modifier.clip(RoundedCornerShape(14.dp)).background(Color.White).border(2.dp, Color(0xFF888780), RoundedCornerShape(14.dp))) {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize().padding(10.dp)) {
+            val w = size.width; val h = size.height
+            val r = w * 0.1f
+            val spots = when (value) {
+                1 -> listOf(0.5f to 0.5f)
+                2 -> listOf(0.2f to 0.2f, 0.8f to 0.8f)
+                3 -> listOf(0.2f to 0.2f, 0.5f to 0.5f, 0.8f to 0.8f)
+                4 -> listOf(0.2f to 0.2f, 0.8f to 0.2f, 0.2f to 0.8f, 0.8f to 0.8f)
+                5 -> listOf(0.2f to 0.2f, 0.8f to 0.2f, 0.5f to 0.5f, 0.2f to 0.8f, 0.8f to 0.8f)
+                else -> listOf(0.2f to 0.2f, 0.8f to 0.2f, 0.2f to 0.5f, 0.8f to 0.5f, 0.2f to 0.8f, 0.8f to 0.8f)
+            }
+            spots.forEach { (x, y) -> drawCircle(Color(0xFF2C2C2A), r, androidx.compose.ui.geometry.Offset(x * w, y * h)) }
+        }
+    }
+}
+
+@Composable
+private fun SlQuestionCard(q: SlQuestion, player: String, onRepeat: () -> Unit, onPick: (String) -> Unit) {
+    val ladder = q.kind == SlKind.Ladder
+    val ink = if (ladder) Color(0xFF27500A) else Color(0xFF791F1F)
+    val soft = if (ladder) Color(0xFFEAF3DE) else Color(0xFFFCEBEB)
+    val line = if (ladder) Color(0xFF97C459) else Color(0xFFF09595)
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color.White).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(if (ladder) "🪜" else "🐍", fontSize = 30.sp)
+            Column {
+                Text(if (ladder) "Ladder! Answer to climb" else "Snake! Escape it", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = ink)
+                Text("$player · square ${q.from} → ${q.to}" + if (ladder) "" else " if wrong", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = TwoSoft)
+            }
+        }
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(soft).clickable { onRepeat() }.padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (ladder && q.word != null) {
+                if (q.word.image != null) {
+                    androidx.compose.foundation.Image(
+                        org.jetbrains.compose.resources.painterResource(q.word.image), contentDescription = q.word.word,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.size(96.dp).clip(RoundedCornerShape(14.dp))
+                    )
+                } else Text(q.word.emoji, fontSize = 56.sp)
+                Text("🔊 ${q.word.word} starts with…", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = ink)
+            } else {
+                Text("🔊 Tap the letter  ${q.answer}", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = ink)
+            }
+            Text("Tap here to hear it again", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ink.copy(alpha = 0.7f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            q.options.forEachIndexed { i, o ->
+                val picked = q.picked
+                val bg = when {
+                    picked == null -> Color.White
+                    o == q.answer -> Color(0xFFC0DD97)
+                    o == picked -> Color(0xFFF7C1C1)
+                    else -> Color.White
+                }
+                Box(
+                    Modifier.size(76.dp).clip(RoundedCornerShape(18.dp)).background(bg)
+                        .border(2.dp, if (picked != null && o == q.answer) Color(0xFF639922) else line, RoundedCornerShape(18.dp))
+                        .clickable { onPick(o) }.testTag("sl_option_$i"),
+                    contentAlignment = Alignment.Center
+                ) { Text(o, fontSize = 36.sp, fontWeight = FontWeight.ExtraBold, color = TwoInk) }
+            }
+        }
+        q.picked?.let {
+            Text(
+                if (it == q.answer) (if (ladder) "✓ Right! Climb up! 🎉" else "✓ Right! You escaped! 💪") else (if (ladder) "Not quite. It's ${q.answer}." else "Oops! It's ${q.answer}. Slide down…"),
+                fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = if (it == q.answer) Color(0xFF27500A) else Color(0xFFA32D2D)
+            )
+        }
+    }
+}

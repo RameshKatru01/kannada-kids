@@ -340,6 +340,7 @@ fun AppNavigation(authViewModel: AuthViewModel = viewModel { AuthViewModel() }) 
                         25 -> MemoryFlipScreen(onBack = back)
                         30 -> TugOfWarScreen(onBack = back)
                         31 -> MemoryMatch2PScreen(onBack = back)
+                        32 -> SnakesLaddersScreen(onBack = back)
                         26 -> MyNameScreen(onBack = back)
                         27 -> CountWithMeScreen(onBack = back)
                         28 -> FriendMode("Mouse Pop", "🐭", "fewer misses wins", back) { d, b -> MousePopScreen(onBack = b, duel = d) }
