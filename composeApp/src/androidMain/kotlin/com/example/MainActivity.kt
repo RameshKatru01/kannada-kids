@@ -47,6 +47,9 @@ class MainActivity : ComponentActivity() {
     private fun sayWidgetWord(intent: Intent?) {
         val word = intent?.getStringExtra(com.example.widget.WordWidgetProvider.EXTRA_SAY_WORD) ?: return
         intent.removeExtra(com.example.widget.WordWidgetProvider.EXTRA_SAY_WORD)
+        // This activity is exported, so any app can start it with this extra. Only say words from
+        // the app's own widget list, never other text (it would be spoken to the child).
+        if (!com.example.data.WordOfDay.isWord(word.trim())) return
         android.os.Handler(mainLooper).postDelayed({
             try { com.example.ui.audio.SpeechBank.play(applicationContext, word) } catch (e: Exception) {}
         }, 900)

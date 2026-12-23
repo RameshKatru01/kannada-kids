@@ -14,4 +14,7 @@ object WordOfDay {
         val day = formatDate(millis, "yyyy").toInt() * 366 + formatDate(millis, "D").toInt()
         return words[day.mod(words.size)]
     }
+
+    /** True only for one of the app's own widget words (used to check text sent from outside). */
+    fun isWord(text: String): Boolean = words.any { it.kannada == text }
 }
