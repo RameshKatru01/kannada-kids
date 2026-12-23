@@ -114,7 +114,17 @@ class AuthViewModel : ViewModel() {
         val email = (authState.value as? AuthState.Authenticated)?.email ?: user.email
         // 1. Online data (must happen while still signed in)
         try {
-            com.example.ui.data.CloudStore.delete("subscriptions/${user.uid}")
+            // The subscription record can't be deleted by the family (that would restart the free
+            // trial), so remove everything personal and keep only trialStart / admin free time.
+            com.example.ui.data.CloudStore.update(
+                "subscriptions/${user.uid}",
+                fields = mapOf("deleted" to true),
+                remove = listOf(
+                    "uid", "email", "name", "plan", "status", "autoRenew", "renewsAt",
+                    "platform", "updatedAt", "payments", "joinedAt", "startedAt"
+                ),
+                mustExist = true
+            )
             try { com.example.ui.data.CloudStore.delete("usage/${user.uid}") } catch (e: Exception) {}
         } catch (e: Exception) {
             Log.e("AuthViewModel", "Could not delete subscription record", e)

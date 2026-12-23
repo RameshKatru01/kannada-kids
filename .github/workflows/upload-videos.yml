@@ -29,11 +29,11 @@ jobs:
         shell: bash
         run: |
           [[ "$BUCKET" =~ ^[a-z0-9][a-z0-9._-]*[a-z0-9]$ ]] || { echo "Not a valid bucket name: $BUCKET"; exit 1; }
-      - uses: actions/checkout@v5
-      - uses: google-github-actions/auth@v2
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
         with:
           credentials_json: ${{ secrets.FIREBASE_UPLOAD_KEY }}
-      - uses: google-github-actions/setup-gcloud@v2
+      - uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2.2.1
       - name: Copy the videos
         shell: bash
         run: |

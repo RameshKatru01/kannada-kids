@@ -270,7 +270,9 @@ object SubscriptionManager {
     suspend fun isCloudAdmin(): Boolean = AdminRoles.load() != null
 
     suspend fun allSubscribers(): List<Subscriber> =
-        CloudStore.list("subscriptions").map { (id, m) -> m.toSubscriber(id) }
+        CloudStore.list("subscriptions")
+            .filterNot { (_, m) -> m.bool("deleted") } // accounts the family deleted (only trialStart left)
+            .map { (id, m) -> m.toSubscriber(id) }
             .sortedWith(compareBy<Subscriber> { if (it.plan == null) 1 else 0 }.thenBy { it.name.lowercase() })
 
     suspend fun subscriber(uid: String): Subscriber? = CloudStore.get("subscriptions/$uid")?.toSubscriber(uid)

@@ -66,16 +66,26 @@ object CloudStore {
         return out
     }
 
-    /** Creates or updates only the given fields of a document. */
-    suspend fun update(path: String, fields: Map<String, Any?>) {
-        val mask = fields.keys.joinToString("&") { "updateMask.fieldPaths=${Uri.encode(it)}" }
+    /**
+     * Creates or updates only the given fields of a document. Names in [remove] are deleted from
+     * the document. With [mustExist], a missing document is left missing (not an error).
+     */
+    suspend fun update(
+        path: String,
+        fields: Map<String, Any?>,
+        remove: List<String> = emptyList(),
+        mustExist: Boolean = false
+    ) {
+        // A field named in the mask but absent from the body is removed by Firestore.
+        val mask = (fields.keys + remove).joinToString("&") { "updateMask.fieldPaths=${Uri.encode(it)}" }
+        val precondition = if (mustExist) "&currentDocument.exists=true" else ""
         val body = buildJsonObject { put("fields", toFields(fields)) }
-        val response = http.patch("$BASE/$path?$mask") {
+        val response = http.patch("$BASE/$path?$mask$precondition") {
             header("Authorization", "Bearer ${token()}")
             contentType(ContentType.Application.Json)
             setBody(body.toString())
         }
-        if (!response.status.isSuccess()) {
+        if (!response.status.isSuccess() && !(mustExist && response.status.value == 404)) {
             throw CloudException(errorMessage(response.bodyAsText(), response.status.value), response.status.value)
         }
     }

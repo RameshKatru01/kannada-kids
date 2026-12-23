@@ -56,8 +56,9 @@ service cloud.firestore {
             && request.resource.data.get('bonusNote', '') == resource.data.get('bonusNote', '')
             && request.resource.data.get('trialStart', 0) <= request.time.toMillis() + 600000
             && (!('trialStart' in resource.data) || request.resource.data.get('trialStart', 0) <= resource.data.trialStart));
-      // Admins, or the family itself when they delete their account
-      allow delete: if isAdmin() || isOwner(uid);
+      // Only admins. Families can't delete it (that would restart the free trial); when they
+      // delete their account the app removes their personal fields instead (see AuthViewModel).
+      allow delete: if isAdmin();
     }
 
     // Admin list. The owner's own record is created by the app the first time
