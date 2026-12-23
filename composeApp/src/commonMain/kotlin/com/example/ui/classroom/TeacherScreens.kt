@@ -198,11 +198,11 @@ fun TeacherClassScreen(code: String, onBack: () -> Unit, onNewHomework: () -> Un
         WhiteCard {
             Muted("Class code")
             Text(code, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, color = ClassViolet)
-            Muted("Parents open Fun Learn ಕನ್ನಡ › Class, and type this code.")
+            Muted("Parents open Kannada ABC › Class, and type this code.")
             SoftButton("Share code on WhatsApp") {
                 shareOnWhatsApp(
                     uri,
-                    "Our class ${info?.name ?: ""} is using Fun Learn ಕನ್ನಡ for Kannada homework. " +
+                    "Our class ${info?.name ?: ""} is using Kannada ABC for Kannada homework. " +
                         "Install the app, tap “Class” on the home screen and enter the code $code. " +
                         com.example.ui.screens.STORE_URL
                 )
@@ -371,7 +371,7 @@ fun HomeworkProgressScreen(code: String, hwId: String, onBack: () -> Unit) {
                 if (notStarted.isNotEmpty()) {
                     Text("Not started: ${notStarted.joinToString { it.childName }}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = ScrapbookInk)
                     SoftButton("Remind parents on WhatsApp") {
-                        shareOnWhatsApp(uri, "Reminder: today's Kannada homework “${h.title}” is waiting in Fun Learn ಕನ್ನಡ. Tap Homework on the home screen. ${Classroom.dueText(h.dueAt)}.")
+                        shareOnWhatsApp(uri, "Reminder: today's Kannada homework “${h.title}” is waiting in Kannada ABC. Tap Homework on the home screen. ${Classroom.dueText(h.dueAt)}.")
                     }
                 }
             }

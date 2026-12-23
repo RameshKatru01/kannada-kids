@@ -68,7 +68,7 @@ internal const val STORE_URL = "https://play.google.com/store/apps/details?id=co
 
 /** The ready-made message parents can send to friends on WhatsApp. */
 internal fun shareMessageUri(): String {
-    val text = "We're learning Kannada with Fun Learn – ಕನ್ನಡ! 🎉 Tracing letters, word videos and fun games for kids. Try it: $STORE_URL"
+    val text = "We're learning Kannada with Kannada ABC! 🎉 Tracing letters, word videos and fun games for kids. Try it: $STORE_URL"
     val enc = buildString {
         for (b in text.encodeToByteArray()) {
             val u = b.toInt() and 0xFF
@@ -93,7 +93,7 @@ internal fun supportMailUri(plan: String, language: String): String {
     }
     val body = "Hi,\n\nPlease tell us what happened:\n\n\n\n---\n" +
         "${com.example.platform.supportDeviceInfo()}\nLanguage: $language · Plan: $plan"
-    return "mailto:$SUPPORT_EMAIL?subject=${enc("Fun Learn – Help")}&body=${enc(body)}"
+    return "mailto:$SUPPORT_EMAIL?subject=${enc("Kannada ABC – Help")}&body=${enc(body)}"
 }
 
 private fun newSum(): Pair<Int, Int> {
@@ -546,7 +546,7 @@ fun ParentCornerScreen(
                 Modifier.fillMaxWidth().background(Color(0xFFFFF0C2), RoundedCornerShape(22.dp)).border(2.dp, DashSun, RoundedCornerShape(22.dp)).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Enjoying Fun Learn? ⭐", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = ScrapbookInk)
+                Text("Enjoying Kannada ABC? ⭐", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = ScrapbookInk)
                 Text("Your child has learned $learned letters! A quick rating helps other families find the app.", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = ScrapbookInkSoft)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(
@@ -578,7 +578,7 @@ fun ParentCornerScreen(
             Box(Modifier.size(44.dp).background(Color(0xFFDCF8C6), CircleShape), contentAlignment = Alignment.Center) { Text("💚", fontSize = 22.sp) }
             Column(Modifier.weight(1f)) {
                 Text("Share with a friend", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = ScrapbookInk)
-                Text("Send Fun Learn to other Kannada families on WhatsApp", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ScrapbookInkSoft)
+                Text("Send Kannada ABC to other Kannada families on WhatsApp", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ScrapbookInkSoft)
             }
             Text("›", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = ScrapbookInk)
         }

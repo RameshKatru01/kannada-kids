@@ -269,7 +269,7 @@ private fun NameFinished(letters: List<String>, typed: String, onSay: () -> Unit
                 }
             }
             if (typed.isNotBlank()) Text(typed, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = NameSoft)
-            Text("Fun Learn ಕನ್ನಡ", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB4B2A9))
+            Text("Kannada ABC", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB4B2A9))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             NamePill("🔊 Hear it", NameAccent, onSay)

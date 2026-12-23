@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -132,7 +133,7 @@ fun HomeScreen(
             val key = "trial_end_shown_${com.example.platform.PlatformAuth.currentUser()?.uid ?: "guest"}"
             if (!prefs.getBoolean(key, false)) {
                 prefs.edit().putBoolean(key, true).apply()
-                Access.askGrownUp("Your 15 days of free Gold have finished. We hope you loved it! Choose a plan to keep every letter, game and video open.")
+                Access.askGrownUp("Your 15 days of free Gold have finished. We hope you loved it! All Kannada letters stay free. Choose Gold to keep ಕಾಗುಣಿತ, word games and all the videos.")
             }
         }
     }
@@ -192,9 +193,16 @@ fun HomeScreen(
                     !premium -> "Get Gold"
                     else -> null
                 },
-                goldMessage = if (sub.inTrial) "Your free Gold trial ends on ${com.example.platform.formatDate(sub.trialUntil)}. Choose a plan to keep every letter, game and video open."
+                goldMessage = if (sub.inTrial) "Your free Gold trial ends on ${com.example.platform.formatDate(sub.trialUntil)}. All Kannada letters stay free; Gold keeps ಕಾಗುಣಿತ, word games and all the videos."
                     else "Unlock every letter, game, video and worksheet with Gold.",
                 modifier = Modifier.padding(horizontal = side)
+            )
+            // Today's letter: the next lesson, one tap away
+            TodaysLetterCard(
+                glyph = nextGlyph,
+                locked = nextState == Access.State.NeedsPremium,
+                onStart = openNext,
+                modifier = Modifier.padding(horizontal = side).fillMaxWidth()
             )
             // Streaming-style home: section banner, learning path, video and game rows
             StreamHome(
@@ -219,6 +227,14 @@ fun HomeScreen(
                     islands.firstOrNull { it.type == celebrate }?.open?.invoke()
                 },
                 onLater = { Access.markCelebrated(celebrate) }
+            )
+        }
+        // First time on Home: name, age, then straight into the first lesson
+        var showFirstRun by remember { mutableStateOf(FirstRun.needed()) }
+        if (showFirstRun) {
+            FirstRunWelcome(
+                onFirstLesson = { showFirstRun = false; onOpenLetter("vowels", 0) },
+                onExplore = { showFirstRun = false }
             )
         }
     }

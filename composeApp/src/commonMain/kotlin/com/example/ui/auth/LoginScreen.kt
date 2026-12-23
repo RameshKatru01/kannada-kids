@@ -148,8 +148,8 @@ fun LoginScreen(
         ) {
             // Long-press the title for the hidden admin sign-in.
             Text(
-                text = rainbowText("Fun Learn", TitleRainbow, perWord = false),
-                fontSize = 46.sp,
+                text = rainbowText("Kannada ABC", TitleRainbow, perWord = false),
+                fontSize = 40.sp,
                 fontWeight = FontWeight.ExtraBold,
                 textAlign = TextAlign.Center,
                 modifier = Modifier

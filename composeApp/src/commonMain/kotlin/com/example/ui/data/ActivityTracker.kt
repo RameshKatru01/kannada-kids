@@ -74,9 +74,17 @@ object ActivityTracker {
         val key = "${u}_learned_${com.example.data.Lang.keyPrefix}$type"
         val known = prefs().getStringSet(key, emptySet()) ?: emptySet()
         if (index.toString() in known) return
-        prefs().edit().putStringSet(key, known + index.toString()).apply()
+        val todayKey = "${u}_learned_on_${dayKey(currentTimeMillis())}"
+        prefs().edit().putStringSet(key, known + index.toString()).putInt(todayKey, prefs().getInt(todayKey, 0) + 1).apply()
         _version.value += 1
     }
+
+    /** How many new letters were finished today (for "Today's letter" on Home). */
+    fun learnedToday(): Int = prefs().getInt("${user()}_learned_on_${dayKey(currentTimeMillis())}", 0)
+
+    /** True when no lesson of any section has been finished yet (a brand-new learner). */
+    fun nothingLearnedYet(): Boolean =
+        listOf("vowels", "consonants", "guninthakshari", "numbers", "ottakshara").all { learned(it).isEmpty() }
 
     /** Lesson indexes of [type] that have been finished. */
     fun learned(type: String): Set<Int> =
