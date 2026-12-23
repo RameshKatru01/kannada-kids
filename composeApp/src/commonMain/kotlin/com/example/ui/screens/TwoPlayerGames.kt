@@ -26,6 +26,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
@@ -271,6 +273,10 @@ fun TugOfWarScreen(onBack: () -> Unit) {
     val played = remember(game) { mutableStateListOf<String>() }
     val missed1 = remember(game) { mutableStateListOf<String>() }
     var winner by remember(game) { mutableIntStateOf(0) }
+    var lastPuller by remember(game) { mutableIntStateOf(0) }
+    var showCard by remember(game) { mutableStateOf(false) }
+    // Let the loser tumble into the mud before the winner card comes up
+    LaunchedEffect(winner) { if (winner != 0) { delay(2200); showCard = true } }
 
     fun say() = NativeAudioPlayer.playPhonics(context, target.character)
 
@@ -293,6 +299,7 @@ fun TugOfWarScreen(onBack: () -> Unit) {
         if (letter.character == target.character) {
             roundWinner = player
             SoundEffectsHelper.playSuccess()
+            lastPuller = player
             if (player == 1) pulls1++ else pulls2++
             scope.launch {
                 delay(900)
@@ -324,7 +331,10 @@ fun TugOfWarScreen(onBack: () -> Unit) {
                 modifier = Modifier.weight(1f).rotate(180f), tagPrefix = "tug_p2"
             ) { tap(2, it) }
 
-            TugMiddle(pulls1 = pulls1, pulls2 = pulls2, name1 = n1, name2 = n2, letter = target.character, onBack = onBack, onRepeat = { say() })
+            TugScene(
+                pulls1 = pulls1, pulls2 = pulls2, lastPuller = lastPuller, winner = winner, letter = target.character, puller1 = n1, puller2 = n2,
+                onBack = onBack, onRepeat = { say() }, modifier = Modifier.weight(0.95f)
+            )
 
             TugSide(
                 name = n1, pulls = pulls1, choices = choices1, bg = P1Bg, ink = P1Ink, border = Color(0xFF85B7EB),
@@ -333,7 +343,7 @@ fun TugOfWarScreen(onBack: () -> Unit) {
             ) { tap(1, it) }
         }
 
-        if (winner != 0) {
+        if (winner != 0 && showCard) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)).padding(20.dp), contentAlignment = Alignment.Center) {
                 // Turn the card toward the winner
                 Box(Modifier.rotate(if (winner == 2) 180f else 0f)) {
@@ -402,47 +412,190 @@ private fun TugSide(
     }
 }
 
-@Composable
-private fun TugMiddle(pulls1: Int, pulls2: Int, name1: String, name2: String, letter: String, onBack: () -> Unit, onRepeat: () -> Unit) {
-    // The rope's knot moves toward the player who is ahead (bottom = player 1, top = player 2)
-    val lead = (pulls1 - pulls2).toFloat() / PULLS_TO_WIN
-    val knot by animateFloatAsState(lead, tween(450), label = "knot")
-    Row(
-        Modifier.fillMaxWidth().height(92.dp).clip(RoundedCornerShape(18.dp)).background(Color.White).padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Box(
-            Modifier.size(40.dp).clip(CircleShape).background(TwoBg).clickable { onBack() },
-            contentAlignment = Alignment.Center
-        ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TwoInk) }
 
-        // Vertical rope between the two sides
-        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-            val h = maxHeight
-            Box(Modifier.width(6.dp).fillMaxHeight().clip(RoundedCornerShape(50)).background(Rope))
-            Box(Modifier.width(60.dp).height(2.dp).background(Color(0xFFB4B2A9)))
-            Box(
-                Modifier.offset(y = (h / 2 - 9.dp) * knot).size(18.dp).clip(CircleShape).background(Color(0xFFE24B4A)).border(2.dp, Color.White, CircleShape)
-            )
+private enum class KidPose { Pull, Stumble, Cheer, Fall }
+
+private val KidSkin = Color(0xFFE8B07A)
+private val KidHair = Color(0xFF3B2414)
+private val KidLeg = Color(0xFF444441)
+private val KidInk = Color(0xFF2C2C2A)
+
+/** A line through the points (x0, y0, x1, y1, …) with round ends. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.seg(c: Color, w: Float, vararg p: Float) {
+    val path = androidx.compose.ui.graphics.Path().apply {
+        moveTo(p[0], p[1])
+        var i = 2
+        while (i + 1 < p.size) { lineTo(p[i], p[i + 1]); i += 2 }
+    }
+    drawPath(path, c, style = androidx.compose.ui.graphics.drawscope.Stroke(width = w, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.hair(vararg p: Float) {
+    // p: start, then two quadratic curves (control, end) x2, back to start
+    val path = androidx.compose.ui.graphics.Path().apply {
+        moveTo(p[0], p[1]); quadraticTo(p[2], p[3], p[4], p[5]); quadraticTo(p[6], p[7], p[8], p[9]); quadraticTo(p[10], p[11], p[0], p[1]); close()
+    }
+    drawPath(path, KidHair)
+}
+
+/** One kid, drawn in a 60 × 80 box facing right (feet on y = 78). */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawKid(pose: KidPose, shirt: Color) {
+    fun O(x: Float, y: Float) = androidx.compose.ui.geometry.Offset(x, y)
+    when (pose) {
+        KidPose.Pull -> {
+            seg(KidLeg, 5f, 28f, 52f, 18f, 66f, 10f, 77f); seg(KidLeg, 5f, 28f, 52f, 40f, 64f, 45f, 77f)
+            drawOval(KidInk, O(3f, 75.5f), androidx.compose.ui.geometry.Size(10f, 5f)); drawOval(KidInk, O(42f, 75.5f), androidx.compose.ui.geometry.Size(10f, 5f))
+            seg(shirt, 13f, 28f, 54f, 20f, 31f)
+            seg(KidSkin, 5f, 22f, 33f, 46f, 40f); drawCircle(KidSkin, 3.2f, O(47f, 40f))
+            drawCircle(KidSkin, 10f, O(16f, 19f))
+            hair(6f, 18f, 8f, 6f, 20f, 8f, 27f, 10f, 26f, 16f, 18f, 12f)
+            drawCircle(KidInk, 1.5f, O(21f, 18f)); seg(KidInk, 1.4f, 19f, 24f, 24f, 23f)
+        }
+        KidPose.Stumble, KidPose.Fall -> {
+            seg(KidLeg, 5f, 28f, 52f, 20f, 66f, 16f, 77f); seg(KidLeg, 5f, 28f, 52f, 40f, 58f, 48f, 66f)
+            drawOval(KidInk, O(9f, 75.5f), androidx.compose.ui.geometry.Size(10f, 5f)); drawCircle(KidInk, 3f, O(50f, 67f))
+            seg(shirt, 13f, 28f, 54f, 38f, 32f)
+            seg(KidSkin, 5f, 39f, 35f, 54f, 42f); drawCircle(KidSkin, 3.2f, O(55f, 42f))
+            drawCircle(KidSkin, 10f, O(42f, 20f))
+            hair(32f, 18f, 34f, 7f, 46f, 9f, 53f, 11f, 52f, 17f, 44f, 13f)
+            drawCircle(KidInk, 1.5f, O(47f, 19f)); drawOval(KidInk, O(44f, 22.6f), androidx.compose.ui.geometry.Size(4f, 4.8f))
+            drawCircle(Color(0xFF85B7EB), 1.8f, O(33f, 13f))
+        }
+        KidPose.Cheer -> {
+            seg(KidLeg, 5f, 30f, 52f, 24f, 77f); seg(KidLeg, 5f, 30f, 52f, 38f, 77f)
+            drawOval(KidInk, O(17f, 75.5f), androidx.compose.ui.geometry.Size(10f, 5f)); drawOval(KidInk, O(35f, 75.5f), androidx.compose.ui.geometry.Size(10f, 5f))
+            seg(shirt, 13f, 30f, 53f, 30f, 31f)
+            seg(KidSkin, 5f, 28f, 33f, 16f, 12f); seg(KidSkin, 5f, 32f, 33f, 44f, 12f)
+            drawCircle(KidSkin, 3.2f, O(15f, 11f)); drawCircle(KidSkin, 3.2f, O(45f, 11f))
+            drawCircle(KidSkin, 10f, O(30f, 18f))
+            hair(20f, 16f, 22f, 5f, 34f, 7f, 41f, 9f, 40f, 15f, 32f, 11f)
+            drawCircle(KidInk, 1.4f, O(26f, 18f)); drawCircle(KidInk, 1.4f, O(34f, 18f))
+            val smile = androidx.compose.ui.graphics.Path().apply { moveTo(25f, 22f); quadraticTo(30f, 27f, 35f, 22f) }
+            drawPath(smile, KidInk, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5f, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        }
+    }
+}
+
+/**
+ * The tug-of-war scene between the two answer areas: the blue kid (player 1, left) and the orange kid
+ * (player 2, right) pull a rope over a mud puddle. Each pull jerks the rope and makes the other kid stumble;
+ * at the end the loser tumbles into the mud and the winner jumps and cheers. Faces player 1.
+ */
+@Composable
+private fun TugScene(
+    pulls1: Int, pulls2: Int, lastPuller: Int, winner: Int, letter: String, puller1: String, puller2: String,
+    onBack: () -> Unit, onRepeat: () -> Unit, modifier: Modifier
+) {
+    val lead = (pulls1 - pulls2).toFloat() / PULLS_TO_WIN
+    val shift by animateFloatAsState(lead, spring(dampingRatio = 0.45f, stiffness = 260f), label = "shift")
+    val wave = androidx.compose.animation.core.rememberInfiniteTransition(label = "tug")
+    val wobble by wave.animateFloat(-1f, 1f, androidx.compose.animation.core.infiniteRepeatable(tween(420), androidx.compose.animation.core.RepeatMode.Reverse), label = "wobble")
+    val bounce by wave.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(tween(380), androidx.compose.animation.core.RepeatMode.Reverse), label = "bounce")
+    val fall by animateFloatAsState(if (winner != 0) 1f else 0f, tween(650, delayMillis = 120), label = "fall")
+    // Who is stumbling right now (the one who was just out-pulled)
+    var stumbling by remember { mutableIntStateOf(0) }
+    LaunchedEffect(pulls1 + pulls2) {
+        if (pulls1 + pulls2 > 0 && winner == 0) { stumbling = 3 - lastPuller; delay(650); stumbling = 0 }
+    }
+
+    Box(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))) {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            fun O(x: Float, y: Float) = androidx.compose.ui.geometry.Offset(x, y)
+            val W = size.width; val H = size.height
+            val u = minOf(H / 150f, W / 240f)
+            val gy = H * 0.88f
+            // Sky, sun, grass, mud and the middle line
+            drawRect(Color(0xFFE6F1FB))
+            drawCircle(Color(0xFFFAC775), 14f * u, O(W - 26f * u, 24f * u))
+            drawRect(Color(0xFF97C459), O(0f, gy), androidx.compose.ui.geometry.Size(W, H - gy))
+            drawOval(Color(0xFF854F0B), O(W / 2 - 30f * u, gy - 4f * u), androidx.compose.ui.geometry.Size(60f * u, 13f * u))
+            for (k in 0 until 4) drawLine(Color.White, O(W / 2, gy - 22f * u + k * 6f * u), O(W / 2, gy - 19f * u + k * 6f * u), strokeWidth = 2f * u)
+
+            val cx = W / 2 - shift * W * 0.13f
+            val top = gy - 78f * u
+            val blueX = cx - 96f * u            // left edge of the blue kid's box
+            val orangeX = cx + 96f * u          // right edge of the orange kid's box (drawn mirrored)
+            fun pose(p: Int) = when {
+                winner == p -> KidPose.Cheer
+                winner != 0 -> KidPose.Fall
+                stumbling == p -> KidPose.Stumble
+                else -> KidPose.Pull
+            }
+            val pose1 = pose(1); val pose2 = pose(2)
+
+            // The rope (tight while pulling, dropped on the grass at the end)
+            val rope = Color(0xFFBA7517)
+            if (winner == 0) {
+                val ry = top + 40f * u
+                drawLine(rope, O(blueX + 8f * u, ry), O(orangeX - 8f * u, ry), strokeWidth = 4f * u, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                val flag = androidx.compose.ui.graphics.Path().apply { moveTo(cx, ry); lineTo(cx - 6f * u, ry + 14f * u); lineTo(cx + 6f * u, ry + 14f * u); close() }
+                drawPath(flag, Color(0xFFE24B4A))
+            } else {
+                drawLine(rope, O(W * 0.12f, gy - 2f * u), O(W * 0.88f, gy - 2f * u), strokeWidth = 4f * u, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+
+            fun kid(p: Int, pose: KidPose, shirt: Color) {
+                val mirrored = p == 2
+                // At the end, the loser is pulled toward the middle as they fall
+                val slide = if (pose == KidPose.Fall) fall * 30f * u else 0f
+                val ox = if (mirrored) orangeX - slide else blueX + slide
+                withTransform({
+                    translate(ox, top - if (pose == KidPose.Cheer) bounce * 12f * u else 0f)
+                    scale(if (mirrored) -u else u, u, pivot = androidx.compose.ui.geometry.Offset.Zero)
+                }) {
+                    when (pose) {
+                        KidPose.Pull -> rotate(-3f - wobble * 2.5f, pivot = O(28f, 78f)) { drawKid(pose, shirt) }
+                        KidPose.Fall -> rotate(fall * 82f, pivot = O(18f, 78f)) { drawKid(pose, shirt) }
+                        else -> drawKid(pose, shirt)
+                    }
+                }
+            }
+            kid(1, pose1, P1)
+            kid(2, pose2, P2)
+
+            // Mud splash and dizzy stars once the loser lands
+            if (winner != 0 && fall > 0.85f) {
+                val sx = W / 2 + (if (winner == 1) 12f else -12f) * u
+                val mud = Color(0xFF854F0B)
+                listOf(-26f to -14f, 22f to -18f, -12f to -26f, 10f to -30f).forEach { (dx, dy) -> drawCircle(mud, 3f * u, O(sx + dx * u, gy + dy * u)) }
+                for (k in 0 until 3) {
+                    val a = (bounce * 2f + k * 2.1f)
+                    drawCircle(Color(0xFFFAC775), 3.2f * u, O(sx + kotlin.math.cos(a) * 14f * u, gy - 34f * u + kotlin.math.sin(a) * 5f * u))
+                }
+            }
         }
 
-        Column(Modifier.weight(2.2f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // Back, and the letter to find (tap to hear again)
+        Box(
+            Modifier.align(Alignment.TopStart).padding(6.dp).size(36.dp).clip(CircleShape).background(Color.White).clickable { onBack() },
+            contentAlignment = Alignment.Center
+        ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TwoInk) }
+        if (winner == 0) {
             Row(
-                Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFEEEDFE)).clickable { onRepeat() }.padding(horizontal = 14.dp, vertical = 6.dp).testTag("tug_repeat"),
+                Modifier.align(Alignment.TopCenter).padding(top = 6.dp).clip(RoundedCornerShape(50)).background(Color(0xFFEEEDFE))
+                    .clickable { onRepeat() }.padding(horizontal = 14.dp, vertical = 4.dp).testTag("tug_repeat"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text("🔊 Find", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF3C3489))
-                Text(letter, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF3C3489))
+                Text("🔊 Find", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF3C3489))
+                Text(letter, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF3C3489))
             }
-            Text("Tap 🔊 to hear it again", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = TwoSoft)
         }
-
-        Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-            Text("▲ $name2", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = P2Ink, maxLines = 1)
-            Spacer(Modifier.height(20.dp))
-            Text("▼ $name1", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = P1Ink, maxLines = 1)
+        // "Pull!" bubble over the kid who just pulled
+        if (stumbling != 0) {
+            val p = 3 - stumbling
+            Text(
+                "${if (p == 1) puller1 else puller2} pulls! 💪", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF173404),
+                modifier = Modifier.align(if (p == 1) Alignment.CenterStart else Alignment.CenterEnd).padding(horizontal = 8.dp)
+                    .clip(RoundedCornerShape(50)).background(Color(0xFFC0DD97)).padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+        }
+        if (winner != 0) {
+            Text(
+                "🏆 ${if (winner == 1) puller1 else puller2} wins!", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Color.White,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp).clip(RoundedCornerShape(50))
+                    .background(if (winner == 1) P1 else P2).padding(horizontal = 14.dp, vertical = 5.dp)
+            )
         }
     }
 }
