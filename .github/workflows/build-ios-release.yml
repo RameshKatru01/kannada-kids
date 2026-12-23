@@ -36,6 +36,9 @@ jobs:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      # Inputs go in through env, never ${{ }} inside run:, so typed text can't become shell code.
+      VERSION_NAME: ${{ inputs.version_name }}
+      UPLOAD: ${{ inputs.upload }}
     steps:
       - uses: actions/checkout@v4
 
@@ -60,13 +63,18 @@ jobs:
       - name: Set team, version and build number
         shell: bash
         run: |
+          # Only plain versions like 1.2 or 1.2.3 (also keeps the sed below safe)
+          if ! [[ "$VERSION_NAME" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
+            echo "::error::version_name must look like 1.2 or 1.2.3"
+            exit 1
+          fi
           BUILD=$((100 + GITHUB_RUN_NUMBER))
           CFG=iosApp/Configuration/Config.xcconfig
           sed -i '' "s/^TEAM_ID=.*/TEAM_ID=${APPLE_TEAM_ID}/" "$CFG"
-          sed -i '' "s/^MARKETING_VERSION=.*/MARKETING_VERSION=${{ inputs.version_name }}/" "$CFG"
+          sed -i '' "s/^MARKETING_VERSION=.*/MARKETING_VERSION=${VERSION_NAME}/" "$CFG"
           sed -i '' "s/^CURRENT_PROJECT_VERSION=.*/CURRENT_PROJECT_VERSION=${BUILD}/" "$CFG"
           echo "BUILD_NUMBER=${BUILD}" >> "$GITHUB_ENV"
-          echo "Version ${{ inputs.version_name }} (${BUILD})"
+          echo "Version ${VERSION_NAME} (${BUILD})"
           grep -E "TEAM_ID|VERSION|BUNDLE" "$CFG" | sed "s/${APPLE_TEAM_ID}/**********/"
 
       - name: Save the App Store Connect API key
@@ -95,7 +103,7 @@ jobs:
         run: |
           set -o pipefail
           DEST=export
-          [ "${{ inputs.upload }}" = "true" ] && DEST=upload
+          [ "$UPLOAD" = "true" ] && DEST=upload
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -119,7 +127,7 @@ jobs:
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" 2>&1 | tee export.log | grep -E "error|Upload|EXPORT (SUCCEEDED|FAILED)|Progress" | head -60
           if [ "$DEST" = "upload" ]; then
-            echo "Uploaded build ${{ inputs.version_name }} (${BUILD_NUMBER}). It appears in App Store Connect > TestFlight after Apple's processing (about 10-30 minutes)."
+            echo "Uploaded build ${VERSION_NAME} (${BUILD_NUMBER}). It appears in App Store Connect > TestFlight after Apple's processing (about 10-30 minutes)."
           fi
 
       - name: Keep the .ipa
