@@ -435,7 +435,7 @@ fun ParentCornerScreen(
                     val p = sub.plan
                     Text(
                         if (sub.hasPremium && p != null) "Premium · ${p.title}" else if (sub.inTrial) "Free Gold trial" else if (sub.hasPremium) "Premium (gift)"
-                        else if (com.example.ui.data.Access.isTestGold()) "Gold (test account)" else "Free plan",
+                        else "Free plan",
                         fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = ScrapbookInk
                     )
                     Text(

@@ -75,9 +75,9 @@ object UserManager {
         if (email.isNullOrBlank()) return false
         val clean = email.trim().lowercase()
         if (clean == PRIMARY_ADMIN_EMAIL.lowercase()) return true
-        if (clean in AdminRoles.cloudAdmins.value) return true
-        val user = _usersFlow.value.find { it.email.equals(clean, ignoreCase = true) }
-        return user?.role.equals("Admin", ignoreCase = true)
+        // Only the online admin list (Firestore admins/, protected by the rules). The local user
+        // list's "role" is saved on the device and can be edited, so it doesn't make anyone admin.
+        return clean in AdminRoles.cloudAdmins.value
     }
 
     /**
@@ -93,63 +93,6 @@ object UserManager {
                 clean.contains("guest") ||
                 clean.startsWith("guest_") ||
                 clean == "guest.explorer@funbets.com"
-    }
-
-    /**
-     * Checks if a user has full unlocked access based on having an Admin, Gold, or Silver profile.
-     * Users without these profiles (Free Explorer, Guests, Expired users) return false (locked).
-     */
-    fun hasUnlockedAccess(context: Context? = null, email: String?): Boolean {
-        if (FeatureFlags.UNLOCK_ALL) return true
-        if (email.isNullOrBlank() || isGuest(email)) return false
-        val clean = email.trim().lowercase()
-        if (clean == PRIMARY_ADMIN_EMAIL.lowercase()) return true
-
-        // 1. Check in-memory state
-        val inMemory = _usersFlow.value.find { it.email.equals(clean, ignoreCase = true) }
-        if (inMemory != null) {
-            if (inMemory.isAdmin) return true
-            if (inMemory.isExpired) return false
-            if (inMemory.isGold || inMemory.isSilver) return true
-            return false
-        }
-
-        // 2. If context provided, try loading or reading AppProgress
-        if (context != null) {
-            try {
-                if (_usersFlow.value.isEmpty()) {
-                    init(context)
-                }
-                val rechecked = _usersFlow.value.find { it.email.equals(clean, ignoreCase = true) }
-                if (rechecked != null) {
-                    if (rechecked.isAdmin) return true
-                    if (rechecked.isExpired) return false
-                    if (rechecked.isGold || rechecked.isSilver) return true
-                    return false
-                }
-
-                val appProgress = getSharedPreferences("AppProgress")
-                val plan = appProgress.getString("kn_subscriptionPlan_$clean", null)
-                    ?: appProgress.getString("en_subscriptionPlan_$clean", null)
-                    ?: appProgress.getString("subscriptionPlan_$clean", null)
-                if (plan != null) {
-                    val p = plan.trim().lowercase()
-                    if (p.contains("admin") || p.contains("gold") || p.contains("silver")) {
-                        return true
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e("UserManager", "Error checking unlocked access", e)
-            }
-        }
-        return false
-    }
-
-    /**
-     * Returns true if user is locked (i.e. does not have an Admin, Gold, or Silver profile).
-     */
-    fun isUserLocked(context: Context? = null, email: String?): Boolean {
-        return !hasUnlockedAccess(context, email)
     }
 
     /**
@@ -423,89 +366,6 @@ object UserManager {
             role = "Admin",
             joinedDate = "01 Jan 2026",
             status = "Active"
-        )
-    }
-
-    private fun createDefaultUsers(): List<AppUser> {
-        val now = currentTimeMillis()
-        val cal1 = addToDate(currentTimeMillis(), years = 1)
-        val cal2 = addToDate(currentTimeMillis(), months = 2)
-        val cal3 = addToDate(currentTimeMillis(), months = 6)
-        val cal4 = addToDate(currentTimeMillis(), days = 7)
-        val calExpired = addToDate(currentTimeMillis(), days = -15)
-
-        return listOf(
-            createPrimaryAdmin(),
-            AppUser(
-                email = "Neeraja.katru@gmail.com",
-                displayName = "Neeraja Katru",
-                plan = "Gold (Annual)",
-                expiryDate = formatDate(cal1),
-                expiryTimestamp = cal1,
-                role = "User",
-                joinedDate = "10 Jan 2026",
-                status = "Active"
-            ),
-            AppUser(
-                email = "ananya.sharma@gmail.com",
-                displayName = "Ananya Sharma",
-                plan = "Silver (Annual)",
-                expiryDate = formatDate(cal1),
-                expiryTimestamp = cal1,
-                role = "User",
-                joinedDate = "15 Aug 2026",
-                status = "Active"
-            ),
-            AppUser(
-                email = "rahul.kamat@gmail.com",
-                displayName = "Rahul Kamat",
-                plan = "Silver (Monthly)",
-                expiryDate = formatDate(cal2),
-                expiryTimestamp = cal2,
-                role = "User",
-                joinedDate = "20 Apr 2026",
-                status = "Active"
-            ),
-            AppUser(
-                email = "priya.kulkarni@gmail.com",
-                displayName = "Priya Kulkarni",
-                plan = "Free Explorer",
-                expiryDate = "Unlimited Free",
-                expiryTimestamp = 0L,
-                role = "User",
-                joinedDate = "05 Mar 2026",
-                status = "Active"
-            ),
-            AppUser(
-                email = "darshan.gowda@gmail.com",
-                displayName = "Darshan Gowda",
-                plan = "Gold (Monthly)",
-                expiryDate = formatDate(cal4),
-                expiryTimestamp = cal4,
-                role = "User",
-                joinedDate = "12 Sep 2026",
-                status = "Expiring Soon"
-            ),
-            AppUser(
-                email = "kavya.nair@gmail.com",
-                displayName = "Kavya Nair",
-                plan = "Gold (Monthly)",
-                expiryDate = formatDate(calExpired),
-                expiryTimestamp = calExpired,
-                role = "User",
-                joinedDate = "01 Sep 2025",
-                status = "Expired"
-            ),
-            AppUser(
-                email = "siddharth.m@gmail.com",
-                displayName = "Siddharth M",
-                plan = "Free Explorer",
-                expiryDate = "Unlimited Free",
-                expiryTimestamp = 0L,
-                role = "User",
-                joinedDate = "14 Feb 2026",
-                status = "Active"
-            )
         )
     }
 

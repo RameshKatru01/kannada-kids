@@ -439,7 +439,6 @@ fun VideoScreen(
     val prefs = getSharedPreferences("AppProgress")
     val currentLanguage by com.example.ui.data.LanguageManager.currentLanguage.collectAsState()
     val langCode = currentLanguage.code
-    val subscriptionPlan = prefs.getString("${langCode}_subscriptionPlan_$userEmail", "Free") ?: "Free"
 
     
 
@@ -521,7 +520,7 @@ fun VideoScreen(
             modifier = Modifier.fillMaxSize()
         ) { page ->
             val isGuest = com.example.ui.data.UserManager.isGuest(userEmail)
-            val isUnlocked = com.example.ui.data.FeatureFlags.UNLOCK_ALL || (!isGuest && subscriptionPlan == "Gold") || page == 0
+            val isUnlocked = com.example.ui.data.FeatureFlags.UNLOCK_ALL || (!isGuest && com.example.ui.data.Access.isPremium()) || page == 0
             
             Box(
                 modifier = Modifier.fillMaxSize(),

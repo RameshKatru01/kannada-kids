@@ -39,6 +39,9 @@ const val FREE_TRIAL_DAYS = 15
  * (subscriptions/{uid}, read by the admin screens) and the app's "premium" switch.
  */
 object SubscriptionManager {
+    /** Preferences file for the store's last confirmed renewal (excluded from Android backups). */
+    const val STORE_CACHE = "StoreCache"
+
     private val _state = MutableStateFlow(SubscriptionState())
     val state: StateFlow<SubscriptionState> = _state.asStateFlow()
 
@@ -96,10 +99,18 @@ object SubscriptionManager {
         // set them by hand; they are kept for the admin screens but never switch Premium on.
         val bonusUntil = remote?.long("bonusUntil") ?: _state.value.bonusUntil
 
+        // Last renewal date the store confirmed, for when the store can't be reached. Kept in its own
+        // file, which Android leaves out of backups (res/xml/*_rules.xml).
+        val storeCache = getSharedPreferences(STORE_CACHE)
+        val cacheKey = "paid_until_${user.uid}"
+
         if (purchases == null) {
             // Store not reachable: keep what the store said last time (plus any admin free time).
             // Premium is never switched off here, so a paying family isn't locked out offline.
-            _state.value = _state.value.copy(bonusUntil = bonusUntil, trialUntil = trialUntil)
+            var kept = _state.value.copy(bonusUntil = bonusUntil, trialUntil = trialUntil)
+            val paidUntil = storeCache.getLong(cacheKey, 0L)
+            if (!kept.paid && paidUntil > currentTimeMillis()) kept = kept.copy(status = "active", renewsAt = paidUntil)
+            _state.value = kept
             if (_state.value.hasPremium) applyEntitlement(user.email, true)
             return@withLock
         }
@@ -131,6 +142,8 @@ object SubscriptionManager {
             )
         }
         _state.value = newState
+        if (best != null) storeCache.edit().putLong(cacheKey, newState.renewsAt).apply()
+        else storeCache.edit().remove(cacheKey).apply()
         applyEntitlement(user.email, newState.hasPremium)
 
         // A record owned by the other platform's store is left for that device to keep up to date,

@@ -22,7 +22,7 @@ import kotlin.coroutines.resume
  * iOS sign-in.
  *  - E-mail: Firebase Authentication REST API, when FIREBASE_API_KEY is set in Info.plist.
  *  - Google: GoogleSignIn SDK through [IosPlatformBridge] (see iOSApp.swift), then Firebase when configured.
- * The signed-in user is remembered in NSUserDefaults.
+ * The signed-in user is remembered in the Keychain (see currentUser).
  */
 actual object PlatformAuth {
     private const val USER_KEY = "kk_auth_user"
@@ -36,8 +36,31 @@ actual object PlatformAuth {
 
     actual fun isAvailable(): Boolean = apiKey != null
 
+    // The signed-in user (uid, e-mail) is kept in the Keychain: NSUserDefaults is a plain file that
+    // can be edited through a device backup, and the e-mail decides who is an admin.
+    // NSUserDefaults only keeps a "signed in" flag, because Keychain items outlive an uninstall.
+    private const val SIGNED_IN_KEY = "kk_auth_signed_in"
+    private const val USER_MIGRATED_KEY = "kk_auth_user_in_keychain"
+
     actual fun currentUser(): AuthUser? {
-        val raw = NSUserDefaults.standardUserDefaults.stringForKey(USER_KEY) ?: return null
+        val d = NSUserDefaults.standardUserDefaults
+        val store = IosPlatformBridge.secureStore
+        // One time: move the user saved by older versions into the Keychain. After that,
+        // NSUserDefaults is never read for the user again.
+        if (store != null && !d.boolForKey(USER_MIGRATED_KEY)) {
+            d.stringForKey(USER_KEY)?.let {
+                store.write(USER_KEY, it)
+                d.setBool(true, forKey = SIGNED_IN_KEY)
+            }
+            d.removeObjectForKey(USER_KEY)
+            d.setBool(true, forKey = USER_MIGRATED_KEY)
+        }
+        val raw = if (store != null) {
+            if (!d.boolForKey(SIGNED_IN_KEY)) return null
+            store.read(USER_KEY) ?: return null
+        } else {
+            d.stringForKey(USER_KEY) ?: return null
+        }
         return try {
             val obj = Json.parseToJsonElement(raw).jsonObject
             AuthUser(
@@ -131,7 +154,8 @@ actual object PlatformAuth {
             put("email", user.email)
             put("displayName", user.displayName)
         }
-        NSUserDefaults.standardUserDefaults.setObject(json.toString(), forKey = USER_KEY)
+        writeSecret(USER_KEY, json.toString())
+        NSUserDefaults.standardUserDefaults.setBool(true, forKey = SIGNED_IN_KEY)
         return user
     }
 
@@ -336,7 +360,8 @@ actual object PlatformAuth {
 
     actual fun signOut() {
         NSUserDefaults.standardUserDefaults.removeObjectForKey(PROVIDER_KEY)
-        NSUserDefaults.standardUserDefaults.removeObjectForKey(USER_KEY)
+        NSUserDefaults.standardUserDefaults.removeObjectForKey(SIGNED_IN_KEY)
+        removeSecret(USER_KEY)
         removeSecret(TOKEN_KEY)
         removeSecret(REFRESH_KEY)
         removeSecret(EXPIRES_KEY)

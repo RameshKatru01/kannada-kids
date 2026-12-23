@@ -26,8 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
  *    Gold = Ka-kaa and Ottakshara, word games, the other videos, levels 4+, unlimited runs,
  *    all worksheets. Free sections are the ones sponsors can put their name on.
  *
- * Premium (Gold) = an active store subscription, free time given in Admin, a Gold plan set by
- * an admin, or being an admin. Every family gets a 15-day free Gold trial with no card (see SubscriptionManager.FREE_TRIAL_DAYS).
+ * Premium (Gold) = an active store subscription, free time given in Admin, or being an admin. Every family gets a 15-day free Gold trial with no card (see SubscriptionManager.FREE_TRIAL_DAYS).
  *
  * Admins never see either lock: every island, letter, game, level and video is open for them.
  *
@@ -42,29 +41,17 @@ object Access {
     private fun prefs() = getSharedPreferences("AppProgress")
     private fun user(): String = prefs().getString("last_active_user", "guest") ?: "guest"
 
-    /** Signed in as an admin (checked against both the saved user and the signed-in account). */
-    fun isAdmin(): Boolean =
-        UserManager.isAdmin(user()) || UserManager.isAdmin(PlatformAuth.currentUser()?.email)
+    /**
+     * Signed in as an admin. Only the signed-in account counts, never a saved setting
+     * (saved settings can be edited on the device, e.g. "last_active_user").
+     */
+    fun isAdmin(): Boolean = UserManager.isAdmin(PlatformAuth.currentUser()?.email)
 
     /**
-     * Test accounts that always have Gold (for trying the full app without buying).
-     * Remove an address here when it is no longer needed.
+     * Gold: the store subscription, admin free time or the free trial (SubscriptionManager), or an
+     * admin. Saved "*_subscriptionPlan_*" values are only for display; they never unlock anything.
      */
-    private val testGoldEmails = setOf("neeraja.katru@gmail.com")
-
-    fun isTestGold(): Boolean {
-        val signedIn = PlatformAuth.currentUser()?.email?.trim()?.lowercase()
-        return signedIn != null && signedIn in testGoldEmails
-    }
-
-    fun isPremium(): Boolean {
-        if (SubscriptionManager.state.value.hasPremium) return true
-        if (isAdmin()) return true
-        if (isTestGold()) return true
-        val email = user().trim().lowercase()
-        val p = prefs()
-        return listOf("kn", "en", "hi").any { (p.getString("${it}_subscriptionPlan_$email", "") ?: "").equals("Gold", true) }
-    }
+    fun isPremium(): Boolean = SubscriptionManager.state.value.hasPremium || isAdmin()
 
     // ---- Parent settings (Parent corner → Learning path) ----
 

@@ -113,7 +113,11 @@ object Classroom {
 
     private fun now() = currentTimeMillis()
 
-    fun cleanCode(code: String) = code.trim().uppercase().replace(" ", "")
+    /**
+     * Class codes look like KAN-1234. Only letters, digits and "-" are kept, so a typed code can
+     * never point somewhere else in the online database (e.g. with "/" or "?").
+     */
+    fun cleanCode(code: String) = code.uppercase().filter { it in 'A'..'Z' || it in '0'..'9' || it == '-' }.take(20)
 
     // ---------------- Family side ----------------
 
@@ -121,7 +125,7 @@ object Classroom {
     suspend fun loadMembership(): Membership? {
         val me = PlatformAuth.currentUser()?.uid ?: run { _membership.value = null; return null }
         val link = runCatching { CloudStore.get("classMembers/$me") }.getOrNull()
-        val code = link?.str("code")
+        val code = link?.str("code")?.let { cleanCode(it) }
         if (code.isNullOrBlank()) { _membership.value = null; return null }
         val cls = runCatching { CloudStore.get("classes/$code") }.getOrNull()
         val st = runCatching { CloudStore.get("classes/$code/students/$me") }.getOrNull()
